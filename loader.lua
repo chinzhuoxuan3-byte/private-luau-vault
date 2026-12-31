@@ -2,22 +2,19 @@ if game.PlaceId ~= 7797557521 then
     return
 end
 
-local ENDPOINT = "https://REPLACE-WITH-RAILWAY-DOMAIN/v1/script"
+local ENDPOINT = "https://ys-hub-protection-gateway-production.up.railway.app/v1/script"
 
-local Ok, Source = pcall(function()
-    return game:HttpGet(
-        ENDPOINT .. "?placeId=" .. tostring(game.PlaceId)
-    )
+local ok, source = pcall(function()
+    return game:HttpGet(ENDPOINT .. "?placeId=" .. tostring(game.PlaceId))
 end)
 
-if not Ok or type(Source) ~= "string" or Source == "" then
+if not ok or type(source) ~= "string" or source == "" then
     return
 end
 
-local Compile = loadstring(Source)
-
-if type(Compile) ~= "function" then
+local compile = loadstring(source)
+if type(compile) ~= "function" then
     return
 end
 
-pcall(Compile)
+pcall(compile)
