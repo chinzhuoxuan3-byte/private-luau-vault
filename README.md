@@ -4,10 +4,9 @@ Keyless delivery gateway for the public YS-Hub script.
 
 ## Runtime rules
 
-- Only `PlaceId = 138857780930989` is accepted.
+- Only the PlaceId configured in the Railway `ALLOWED_PLACE_ID` environment variable is accepted; no fixed PlaceId is embedded in the public loader or repository.
 - Invalid paths, methods, parameters, disabled service, rate-limited requests, missing token, missing source, and GitHub failures return HTTP 404.
 - The client cannot choose the repository, branch, or source path.
-- The loader performs best-effort checks for known capture markers and Lua-closure hooks before requesting and compiling source; this is not a guarantee against HTTP Spy or executor-level interception.
 - The server reads only `vault/Austerity.lua`.
 - Browser/proxy caching is disabled; server-side cache is 15 seconds.
 - Rate limit: 20 accepted-route requests per 60 seconds per observed IP.
@@ -30,13 +29,13 @@ Railway Function:
 - Service: `ys-hub-protection-gateway`
 - Domain: `ys-hub-protection-gateway-production.up.railway.app`
 - Health: `/healthz`
-- Script: `/v1/script?placeId=138857780930989`
+- Script: `/v1/script?placeId=<runtime PlaceId>`
 
 The source endpoint deliberately returns 404 until the private source and server-side token are both configured.
 
 ## Loader
 
-The current ready-to-use loader is in `loader.lua`. It checks the PlaceId locally, performs best-effort capture/hook checks, fetches from the gateway, validates the response size, and compiles the returned source.
+The current ready-to-use loader is in `loader.lua`. It is a one-line loader; the gateway validates the runtime PlaceId against the server-side Railway environment variable.
 
 ## Emergency disable
 
