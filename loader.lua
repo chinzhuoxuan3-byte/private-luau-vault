@@ -1,4 +1,4 @@
-if game.PlaceId ~= 7797557521 then
+if game.PlaceId ~= 138857780930989 then
     return
 end
 
@@ -9,12 +9,17 @@ local ok, source = pcall(function()
 end)
 
 if not ok or type(source) ~= "string" or source == "" then
+    warn("[Vault] HTTP request failed")
     return
 end
 
 local compile = loadstring(source)
 if type(compile) ~= "function" then
+    warn("[Vault] Compile failed")
     return
 end
 
-pcall(compile)
+local success, err = pcall(compile)
+if not success then
+    warn("[Vault] Script execution failed:", err)
+end
