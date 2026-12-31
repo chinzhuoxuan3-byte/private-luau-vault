@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.PORT || 3000);
-const ALLOWED_PLACE_ID = String(process.env.ALLOWED_PLACE_ID || "7797557521");
+const ALLOWED_PLACE_ID = String(process.env.ALLOWED_PLACE_ID || "138857780930989");
 const GITHUB_OWNER = process.env.GITHUB_OWNER || "chinzhuoxuan3-byte";
 const GITHUB_REPO = process.env.GITHUB_REPO || "private-luau-vault";
 const GITHUB_REF = process.env.GITHUB_REF || "main";
