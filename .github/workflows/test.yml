@@ -20,4 +20,4 @@ jobs:
       - name: Run Node.js tests
         run: npm test
       - name: Run production Bun gateway integration tests
-        run: bun test tests/bun-gateway.test.ts
+        run: bun test tests/bun-gateway.bun.ts
