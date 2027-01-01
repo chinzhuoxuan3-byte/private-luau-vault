@@ -1,11 +1,15 @@
 {
   "name": "private-luau-vault",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=20" },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1200.0"
+  },
   "scripts": {
     "start": "node server.js",
+    "migrate:storage": "node scripts/migrate-storage.js",
     "test": "node --test"
   }
 }
