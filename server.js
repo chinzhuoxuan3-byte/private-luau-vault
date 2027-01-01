@@ -25,6 +25,6 @@ export function createVaultServer(options = {}) {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const server = createVaultServer();
   server.listen(Number(process.env.PORT || 3000), "0.0.0.0", () => {
-    console.log("Private Luau Vault Gateway v5.4.0 ready");
+    console.log("Private Luau Vault Gateway v5.4.1 ready");
   });
 }
