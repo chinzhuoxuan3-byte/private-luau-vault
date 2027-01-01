@@ -180,6 +180,35 @@ test("decoy audit records contain a safe event reference but no raw client addre
   }, {}, { logger: { warn: value => warnings.push(value), log() {}, error() {} } });
 });
 
+
+test("upstream HTML and malformed content are never served as protected Lua", async () => {
+  const payloads = [
+    new Response("<!doctype html><html><body>Upstream error</body></html>", {
+      status: 200,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    }),
+    new Response("\\uFEFF<html><body>Upstream error</body></html>", {
+      status: 200,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    }),
+    new Response("return \\0", {
+      status: 200,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    }),
+  ];
+
+  await withServer(async base => {
+    for (const path of ["/v1/loader", "/v1/guard", "/v1/script"]) {
+      const response = await fetch(base + path + "?placeId=" + PLACE_ID);
+      assert.equal(response.status, 502);
+      assert.equal(await response.text(), "Protected resource unavailable.");
+    }
+  }, {}, {
+    fetchImpl: async () => payloads.shift(),
+    logger: { error() {}, warn() {}, log() {} },
+  });
+});
+
 test("disabled service rejects all protected routes", async () => {
   await withServer(async base => {
     const response = await fetch(base + "/v1/loader?placeId=" + PLACE_ID);
