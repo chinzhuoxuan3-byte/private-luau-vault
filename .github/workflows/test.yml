@@ -17,6 +17,8 @@ jobs:
           node-version: 22
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
+      - name: Check migration worker syntax
+        run: node --check scripts/migrate-storage.js
       - name: Run Node.js tests
         run: npm test
       - name: Run production Bun gateway integration tests
