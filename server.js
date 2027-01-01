@@ -221,7 +221,7 @@ const server = createServer(async (req, res) => {
     });
   }
 
-  if (route.name === "loader" && (!file.body.includes("/v1/guard") || !file.body.includes("/v1/script"))) {
+  if (route.name === "loader" && (!file.body.includes('"guard"') || !file.body.includes('"script"'))) {
     return reply(res, 502, "Bootstrap resource failed validation.", undefined, id, {
       "X-Gateway-Error": "resource_validation_failed",
     });
