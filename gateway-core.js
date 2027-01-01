@@ -1,4 +1,4 @@
-const VERSION = "5.5.0";
+const VERSION = "5.6.0";
 const DEFAULT_PLACE_ID = "138857780930989";
 const WINDOW_MS = 60_000;
 const DEFAULT_RATE_LIMIT = 90;
@@ -57,10 +57,39 @@ export function createGateway(options = {}) {
   const scriptRateLimit = Math.max(5, Math.min(300, Number(env.SCRIPT_RATE_LIMIT) || DEFAULT_SCRIPT_RATE_LIMIT));
   const pinnedScriptRequired = String(env.PINNED_SCRIPT_PIN_REQUIRED || "true").toLowerCase() !== "false";
   const pinnedScriptSha256 = String(env.PINNED_SCRIPT_SHA256 || "").trim().toLowerCase();
+  const privateStorageRequired = String(env.PRIVATE_STORAGE_REQUIRED || "false").toLowerCase() === "true";
+  const storageConfigured = ["S3_ENDPOINT", "S3_BUCKET", "S3_REGION", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]
+    .every(name => String(env[name] || "").trim());
+  const storageClient = storageConfigured && typeof Bun !== "undefined" && typeof Bun.S3Client === "function"
+    ? new Bun.S3Client({
+        endpoint: env.S3_ENDPOINT,
+        bucket: env.S3_BUCKET,
+        region: env.S3_REGION,
+        accessKeyId: env.S3_ACCESS_KEY_ID,
+        secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+        virtualHostedStyle: String(env.S3_VIRTUAL_HOSTED_STYLE || "true") === "true",
+      })
+    : null;
+  let storageManifestPromise = null;
 
   const buckets = new Map();
   const cache = new Map();
   const pending = new Map();
+
+  function storageKeyFor(file) {
+    if (file === "loader.lua") return "runtime/loader.lua";
+    if (file === "anti_httpspy.lua") return "runtime/anti_httpspy.lua";
+    if (file === "vault/Austerity.lua") return "runtime/Austerity.lua";
+    return null;
+  }
+
+  async function getStorageManifest() {
+    if (!storageClient) return null;
+    if (!storageManifestPromise) {
+      storageManifestPromise = storageClient.file("runtime/manifest.json").json();
+    }
+    return storageManifestPromise;
+  }
 
   function getClientAddress(request) {
     const value = request.headers.get("x-real-ip");
@@ -180,39 +209,69 @@ export function createGateway(options = {}) {
     if (pending.has(file)) return pending.get(file);
 
     const task = (async () => {
-      const upstream = upstreamFor(file);
-      if (!upstream) return null;
+      let body;
 
-      const result = await fetchImpl(upstream.url, {
-        method: "GET",
-        headers: upstream.headers,
-        signal: AbortSignal.timeout(8_000),
-      });
+      if (storageClient) {
+        const key = storageKeyFor(file);
+        if (!key) return null;
 
-      if (!result.ok) {
-        logger.error(JSON.stringify({
-          event: "upstream_failure",
-          status: result.status,
-          resource: file,
-        }));
-        return null;
+        const manifest = await getStorageManifest();
+        const entry = Array.isArray(manifest?.files)
+          ? manifest.files.find(item => item.key === key)
+          : null;
+        if (!entry || !Number.isSafeInteger(entry.bytes) || !/^[a-f0-9]{64}$/.test(String(entry.sha256 || ""))) {
+          logger.error(JSON.stringify({ event: "private_storage_manifest_invalid", resource: file }));
+          return null;
+        }
+
+        body = await storageClient.file(key).text();
+        const storedBytes = new TextEncoder().encode(body).length;
+        const storedDigest = await sha256(body);
+        if (storedBytes !== entry.bytes || storedDigest !== entry.sha256) {
+          logger.error(JSON.stringify({ event: "private_storage_integrity_failure", resource: file }));
+          return null;
+        }
+      } else {
+        if (privateStorageRequired) {
+          logger.error(JSON.stringify({ event: "private_storage_required_but_unavailable", resource: file }));
+          return null;
+        }
+
+        const upstream = upstreamFor(file);
+        if (!upstream) return null;
+
+        const result = await fetchImpl(upstream.url, {
+          method: "GET",
+          headers: upstream.headers,
+          signal: AbortSignal.timeout(8_000),
+        });
+
+        if (!result.ok) {
+          logger.error(JSON.stringify({
+            event: "upstream_failure",
+            status: result.status,
+            resource: file,
+          }));
+          return null;
+        }
+
+        const contentType = String(result.headers.get("content-type") || "").toLowerCase();
+        if (contentType.includes("text/html") || contentType.includes("application/json")) {
+          logger.error(JSON.stringify({ event: "invalid_upstream_content_type", resource: file }));
+          return null;
+        }
+
+        const declaredLengthHeader = result.headers.get("content-length");
+        const declaredLength = declaredLengthHeader === null ? null : Number(declaredLengthHeader);
+        if (declaredLength !== null &&
+          (!Number.isFinite(declaredLength) || declaredLength < 1 || declaredLength > LIMITS[file])) {
+          logger.error(JSON.stringify({ event: "invalid_upstream_length", resource: file }));
+          return null;
+        }
+
+        body = await result.text();
       }
 
-      const contentType = String(result.headers.get("content-type") || "").toLowerCase();
-      if (contentType.includes("text/html") || contentType.includes("application/json")) {
-        logger.error(JSON.stringify({ event: "invalid_upstream_content_type", resource: file }));
-        return null;
-      }
-
-      const declaredLengthHeader = result.headers.get("content-length");
-      const declaredLength = declaredLengthHeader === null ? null : Number(declaredLengthHeader);
-      if (declaredLength !== null &&
-        (!Number.isFinite(declaredLength) || declaredLength < 1 || declaredLength > LIMITS[file])) {
-        logger.error(JSON.stringify({ event: "invalid_upstream_length", resource: file }));
-        return null;
-      }
-
-      const body = await result.text();
       const bytes = new TextEncoder().encode(body).length;
       const inspected = body.replace(/^\uFEFF/, "").trimStart();
 
