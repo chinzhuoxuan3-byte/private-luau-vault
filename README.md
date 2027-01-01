@@ -10,32 +10,45 @@ loadstring(game:HttpGet("https://ys-hub-protection-gateway-production.up.railway
 
 ## Gateway routes
 
-- GET /healthz — service health.
+- GET /healthz — service health and gateway version.
 - GET /v1/loader?placeId=... — bootstrap loader.
 - GET /v1/guard?placeId=... — environment guard.
 - GET /v1/script?placeId=... — protected Luau payload.
 
-The gateway only serves these three allowlisted files. It checks the exact PlaceId query, rejects additional parameters, rate-limits requests, enforces source size limits, and returns no-cache responses with SHA-256 headers.
+The gateway only serves these three allowlisted files. It validates the exact PlaceId query, rejects extra parameters and non-GET requests, applies per-client/per-route rate limits, enforces response-size limits, and returns no-store responses with SHA-256 metadata headers.
 
-## Railway deployment
+The loader retries a failed HTTP request once, resolves loadstring from the executor environment with a standard fallback, compiles the guard before requesting the main payload, and only executes the payload after the guard returns true.
 
-The gateway reads files from its own deployed repository checkout. It does not need a GitHub API token and does not use a public Raw fallback.
+## Runtime deployment
 
-Deploy this repository to the existing Railway gateway service with:
+The Railway gateway uses its Bun function runner. railway/gateway.ts is the production entrypoint. server.js is the equivalent Node.js implementation for a conventional Node deployment.
 
-- Start command: npm start
-- Healthcheck path: /healthz
+Gateway source defaults to GitHub Raw while the repository is public. When GITHUB_TOKEN is configured, it instead reads through GitHub's Contents API so the repository can be private. There is no fallback from a failed authenticated read to a public source.
+
+Runtime variables:
+
 - ALLOWED_PLACE_ID: 138857780930989
+- GITHUB_OWNER: chinzhuoxuan3-byte
+- GITHUB_REPO: private-luau-vault
+- GITHUB_REF: main
+- GITHUB_TOKEN: optional while the repo is public; fine-grained Contents: Read-only token when private
 - SERVICE_ENABLED: true
 
-The existing Railway public domain should remain attached to the gateway service.
+## Source protection limitation
 
-## Important source-protection limitation
+The repository is currently public. A public repository exposes its files independently of this gateway. Change the GitHub repository visibility to Private before treating the source as private, then set GITHUB_TOKEN on Railway.
 
-The repository is currently public. A public repository exposes its files independently of this gateway. Change the GitHub repository visibility to Private before treating the source as private.
+Even with a private repository, the gateway must send the script to the client to execute it. The client can inspect or capture code it receives. PlaceId is a routing filter, not proof of a trusted client or game server. This design adds a delivery gate and avoids exposing the GitHub source URL in the loader; it is not client-side source encryption and cannot make delivered code impossible to extract.
 
-Even with a private repository, the gateway must send the script to the client to execute it. The client can inspect or capture code it receives. This design adds a delivery gate and avoids exposing the GitHub source URL in the loader; it is not client-side source encryption and cannot make delivered code impossible to extract.
+## Guard limitation
 
-## Current guard
+The loader runs anti_httpspy.lua first. If the guard does not return true, the payload is not requested or executed. Runtime-hook and capture-tool checks are heuristic and can have false positives or miss modified environments.
 
-The loader runs anti_httpspy.lua first. If the guard does not return true, the payload is not requested or executed. Runtime-hook and capture-tool checks are heuristic and may produce false positives or miss modified environments.
+## Local checks
+
+Run:
+
+~~~sh
+npm test
+bun test tests/bun-gateway.test.ts
+~~~

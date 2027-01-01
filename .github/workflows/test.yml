@@ -1,4 +1,4 @@
-name: Node.js checks
+name: Gateway checks
 
 on:
   push:
@@ -14,6 +14,10 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-      - name: Run tests
+          node-version: 22
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Run Node.js tests
         run: npm test
+      - name: Run production Bun gateway integration tests
+        run: bun test tests/bun-gateway.test.ts
