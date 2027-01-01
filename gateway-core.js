@@ -1,4 +1,4 @@
-const VERSION = "5.1.0";
+const VERSION = "5.2.0";
 const DEFAULT_PLACE_ID = "138857780930989";
 const WINDOW_MS = 60_000;
 const DEFAULT_RATE_LIMIT = 90;
@@ -18,19 +18,20 @@ const LIMITS = Object.freeze({
 });
 
 const DECOY =
-  "⠀⠀⠀⠀⠀⢀⣤⠖⠒⠒⠒⢒⡒⠒⠒⠒⠒⠒⠒⠲⦦⣤⣄⣀⠀⠀⠀⠀⠀\n" +
-  "⠀⠀⠀⠀⣠⠟⠀⢀⠠⣐⢭⡐⠂⠬⠭⡁⠐⠒⠀⠀⣀⣒⣒⠐⠈⠙⢦⣄⠀⠀\n" +
-  "⠀⠀⠀⣰⠏⠀⠐⠡⠪⠂⣁⣀⣀⣀⡀⠰⠀⠀⠀⢨⠂⠀⠀⠈⢢⠀⠀⢹⠀⠀\n" +
-  "⠀⣠⣾⠿⠤⣤⡀⠤⡢⡾⠿⠿⠿⣬⣉⣷⠀⠀⢀⣨⣶⣾⡿⠿⠆⠤⠤⠌⡳⣄\n" +
-  "⣰⢫⢁⡾⠋⢹⡙⠓⠦⠤⠴⠛⠀⠀⠈⠁⠀⠀⠀⢹⡀⠀⢠⣄⣤⢶⠲⠍⡎⣾\n" +
-  "⢿⠸⠸⡇⠶⢿⡙⠳⢦⣄⣀⠐⠒⠚⣞⢛⣀⡀⠀⠀⢹⣶⢄⡀⠀⣸⡄⠠⣃⣿\n" +
-  "⠈⢷⣕⠋⠀⠘⢿⡶⣤⣧⡉⠙⠓⣶⠿⣬⣀⣀⣐⡶⠋⣀⣀⣬⢾⢻⣿⠀⣼⠃\n" +
-  "⠀⠀⠙⣦⠀⠀⠈⠳⣄⡟⠛⠿⣶⣯⣤⣀⣀⣏⣉⣙⣏⣉⣸⣧⣼⣾⣿⠀⡇⠀\n" +
-  "⠀⠀⠀⠘⢧⡀⠀⠀⠈⠳⣄⡀⣸⠃⠉⠙⢻⠻⠿⢿⡿⢿⡿⢿⢿⣿⡟⠀⣧⠀\n" +
-  "⠀⠀⠀⠀⠀⠙⢦⣐⠤⣒⠄⣉⠓⠶⠤⣤⣼⣀⣀⣼⣀⣼⣥⠿⠾⠛⠁⠀⢿⠀\n" +
-  "⠀⠀⠀⠀⠀⠀⠀⠈⠙⠦⣭⣐⠉⠴⢂⡤⠀⠐⠀⠒⠒⢀⡀⠀⠄⠁⡠⠀⢸⠀\n" +
-  "⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠙⠲⢤⣀⣀⠉⠁⠀⠀⠀⠒⒒⒒⠉⠀⢀⡾⠀\n" +
-  "⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠉⠛⠲⠦⠤⠤⠤⠤⠴⠞⠋⠀⠀";
+  "⠀⠀⠀⠀⠀⢀⣤⠖⠒⠒⠒⢒⡒⠒⠒⠒⠒⠒⠲⠦⠤⢤⣤⣄⣀⠀⠀⠀⠀⠀" +
+  "⠀⠀⠀⠀⣠⠟⠀⢀⠠⣐⢭⡐⠂⠬⠭⡁⠐⠒⠀⠀⣀⣒⣒⠐⠈⢦⣄⠀⠀" +
+  "⠀⠀⠀⣰⠏⠀⠐⠡⠪⠂⣁⣀⣀⣀⡀⠰⠀⠀⠀⢨⠂⠀⠀⠈⢢⠀⠀⢹⠀⠀" +
+  "⠀⣠⣾⠿⠤⣤⡀⠤⡢⡾⠿⠿⠿⣬⣉⣷⠀⠀⢀⣨⣶⣾⡿⠿⠆⠤⠤⠌⡳⣄" +
+  "⣰⢫⢁⡾⠋⢹⡙⠓⠦⠤⠴⠛⠀⠀⠈⠁⠀⠀⠀⢹⡀⠀⢠⣄⣤⢶⠲⠍⡎⣾" +
+  "⢿⠸⠸⡇⠶⢿⡙⠳⢦⣄⣀⠐⠒⠚⣞⢛⣀⡀⠀⠀⢹⣶⢄⡀⠀⣸⡄⠠⣃⣿" +
+  "⠈⢷⣕⠋⠀⠘⢿⡶⣤⣧⡉⠙⠓⣶⠿⣬⣀⣀⣐⡶⠋⣀⣀⣬⢾⢻⣿⠀⣼⠃" +
+  "⠀⠀⠙⣦⠀⠀⠈⠳⣄⡟⠛⠿⣶⣯⣤⣀⣀⣏⣉⣙⣏⣉⣸⣧⣼⣾⣿⠀⡇⠀" +
+  "⠀⠀⠀⠘⢧⡀⠀⠀⠈⠳⣄⡀⣸⠃⠉⠙⢻⠻⠿⢿⡿⢿⡿⢿⢿⣿⡟⠀⣧⠀" +
+  "⠀⠀⠀⠀⠀⠙⢦⣐⠤⣒⠄⣉⠓⠶⠤⣤⣼⣀⣀⣼⣀⣼⣥⠿⠾⠛⠁⠀⢿⠀" +
+  "⠀⠀⠀⠀⠀⠀⠀⠈⠙⠦⣭⣐⠉⠴⢂⡤⠀⠐⠀⠒⠒⢀⡀⠀⠄⠁⡠⠀⢸⠀" +
+  "⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠙⠲⢤⣀⣀⠉⠁⠀⠀⠀⠒⠒⠒⠉⠀⢀⡾⠀" +
+  "⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠉⠛⠲⠦⠤⠤⠤⠤⠴⠞⠋⠀⠀";
+
 
 function sha256(text) {
   return crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)).then(digest =>
@@ -41,6 +42,7 @@ function sha256(text) {
 export function createGateway(options = {}) {
   const env = options.env || (typeof Bun !== "undefined" ? Bun.env : process.env);
   const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const logger = options.logger || console;
 
   const owner = String(env.GITHUB_OWNER || "chinzhuoxuan3-byte");
   const repo = String(env.GITHUB_REPO || "private-luau-vault");
@@ -114,16 +116,37 @@ export function createGateway(options = {}) {
     });
   }
 
+  function userAgentClass(request) {
+    const value = String(request.headers.get("user-agent") || "").toLowerCase();
+    if (!value) return "missing";
+    if (/roblox/.test(value)) return "roblox";
+    if (/executor|delta|wave|arceus|fluxus|codex/.test(value)) return "executor_like";
+    if (/mozilla|chrome|safari|firefox|edge/.test(value)) return "browser";
+    return "other";
+  }
+
   function decoy(reason, request) {
+    const url = new URL(request.url);
+    const eventId = crypto.randomUUID();
     if (!limited(request, "__decoy__", DECOY_RATE_LIMIT)) {
-      console.warn(JSON.stringify({
+      logger.warn(JSON.stringify({
         event: "decoy_request",
+        eventId,
+        timestamp: new Date().toISOString(),
         reason,
-        path: new URL(request.url).pathname.slice(0, 120),
-        method: request.method,
+        method: String(request.method || "unknown").slice(0, 12),
+        path: url.pathname.replace(/[^a-zA-Z0-9/_.-]/g, "_").slice(0, 120),
+        placeIdSupplied: url.searchParams.has("placeId"),
+        placeIdMatches: url.searchParams.getAll("placeId").length === 1 &&
+          url.searchParams.get("placeId") === placeId,
+        queryKeyCount: [...url.searchParams.keys()].length,
+        userAgentClass: userAgentClass(request),
       }));
     }
-    return response(DECOY, 404, { "X-Gateway-Result": "not_found" });
+    return response(DECOY, 404, {
+      "X-Gateway-Result": "decoy",
+      "X-Request-ID": eventId,
+    });
   }
 
   function upstreamFor(file) {
@@ -171,7 +194,7 @@ export function createGateway(options = {}) {
       });
 
       if (!result.ok) {
-        console.error(JSON.stringify({
+        logger.error(JSON.stringify({
           event: "upstream_failure",
           status: result.status,
           resource: file,
@@ -201,7 +224,7 @@ export function createGateway(options = {}) {
     try {
       return await task;
     } catch (error) {
-      console.error(JSON.stringify({
+      logger.error(JSON.stringify({
         event: "upstream_exception",
         resource: file,
         error: error instanceof Error ? error.name : "UnknownError",
@@ -216,28 +239,27 @@ export function createGateway(options = {}) {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/healthz") {
-      return new Response(JSON.stringify({
-        ok: true,
-        version: VERSION,
-        enabled,
-        access: "public",
-      }), {
+      return new Response("ok", {
         status: 200,
         headers: {
-          "Content-Type": "application/json; charset=utf-8",
+          "Content-Type": "text/plain; charset=utf-8",
           "Cache-Control": "no-store",
         },
       });
     }
 
     if (!enabled) return response("Not Found", 404);
-    if (request.method !== "GET") return response("Not Found", 404);
     if (url.href.length > 2048) return decoy("oversized_url", request);
 
-    const pathSegments = url.pathname.toLowerCase().split("/");
-    if (pathSegments.some(segment => segment === ".get" || segment.endsWith(".get"))) {
-      return decoy("get_probe", request);
+    let decodedPath;
+    try {
+      decodedPath = decodeURIComponent(url.pathname).toLowerCase();
+    } catch {
+      return decoy("invalid_path_encoding", request);
     }
+
+    if (decodedPath.includes(".get")) return decoy("get_probe", request);
+    if (request.method !== "GET") return decoy("non_get_method", request);
 
     const file = ROUTES[url.pathname];
     if (!file) return decoy("unknown_route", request);
@@ -267,7 +289,7 @@ export function createGateway(options = {}) {
       });
     }
 
-    console.log(JSON.stringify({
+    logger.log(JSON.stringify({
       event: "gateway_request",
       route: url.pathname,
       status: 200,
