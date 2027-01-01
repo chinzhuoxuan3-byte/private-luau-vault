@@ -1,116 +1,82 @@
-local _P = game:GetService("Players").LocalPlayer
-local _BASE = _G
-local _ENV = _BASE
+local Players = game:GetService("Players")
+local Player = Players.LocalPlayer
+local BaseEnv = _G
+local Env = BaseEnv
+local Active = true
+local Tripped = false
+local Watched = {}
+local BaseMeta = {}
 
-local _TYPE = type
-local _PCALL = pcall
-local _ISL = islclosure or is_l_closure
-local _RAW = getrawmetatable
-local _DEBUG = (type(debug) == "table" and debug.getinfo) or getinfo
-
-local _ACTIVE = true
-local _TRIPPED = false
-local _WATCH = {}
-local _BASE_MT = {}
+local function safeGet(fn)
+    local ok, value = pcall(fn)
+    if ok then return value end
+    return nil
+end
 
 pcall(function()
     if type(getgenv) == "function" then
-        local _E = getgenv()
-        if _TYPE(_E) == "table" then
-            _ENV = _E
-        end
+        local value = getgenv()
+        if type(value) == "table" then Env = value end
     end
 end)
 
-local function _GET(_K)
-    local _OK, _V = _PCALL(function()
-        return _ENV[_K]
-    end)
-
-    if _OK and _V ~= nil then
-        return _V
-    end
-
-    return _BASE[_K]
+local function global(name)
+    local ok, value = pcall(function() return Env[name] end)
+    if ok and value ~= nil then return value end
+    return BaseEnv[name]
 end
 
-local function _CLOSURE_KIND(_F)
-    if _TYPE(_F) ~= "function" then
-        return nil
+local function kick()
+    if Tripped then return end
+    Tripped = true
+    Active = false
+    pcall(function()
+        if Player then Player:Kick("Session integrity verification failed.") end
+    end)
+end
+
+local function closureKind(fn)
+    if type(fn) ~= "function" then return nil end
+
+    local isLua = global("islclosure") or global("is_l_closure")
+    if type(isLua) == "function" then
+        local ok, result = pcall(isLua, fn)
+        if ok and result == true then return "Lua" end
     end
 
-    if _TYPE(_ISL) == "function" then
-        local _OK, _V = _PCALL(_ISL, _F)
-        if _OK and _V == true then
-            return "Lua"
-        end
-    end
-
-    if _TYPE(_DEBUG) == "function" then
-        local _OK, _V = _PCALL(_DEBUG, _F)
-
-        if _OK and _TYPE(_V) == "table" then
-            return _V.what
-        end
+    local dbg = type(debug) == "table" and debug.getinfo or global("getinfo")
+    if type(dbg) == "function" then
+        local ok, info = pcall(dbg, fn)
+        if ok and type(info) == "table" then return info.what end
     end
 
     return nil
 end
 
-local function _SNAP(_NAME, _GETTER)
-    local _OK, _VALUE = _PCALL(_GETTER)
-
-    if _OK and _TYPE(_VALUE) == "function" then
-        _WATCH[#_WATCH + 1] = {
-            name = _NAME,
-            getter = _GETTER,
-            original = _VALUE
-        }
-    end
-end
-
-local function _CHECK_GLOBALS()
-    local _FLAGS = {
-        "hookRequest",
-        "_XbSnifferLoaded",
-        "S_S_Imported",
-        "isCapturing",
-        "HttpSpyLoaded",
-        "HTTPSPY_LOADED",
-        "HttpLoggerLoaded",
-        "RequestSpyLoaded",
-        "RequestCaptureLoaded",
-        "_httpSpyLoaded",
+local function checkMarkers()
+    local flags = {
+        "hookRequest", "_XbSnifferLoaded", "S_S_Imported", "isCapturing",
+        "HttpSpyLoaded", "HTTPSPY_LOADED", "HttpLoggerLoaded",
+        "RequestSpyLoaded", "RequestCaptureLoaded", "_httpSpyLoaded",
         "_requestSpyLoaded"
     }
 
-    for _, _K in ipairs(_FLAGS) do
-        local _V = _GET(_K)
-
-        if _V ~= nil and _V ~= false then
-            return true
-        end
+    for _, name in ipairs(flags) do
+        local value = global(name)
+        if value ~= nil and value ~= false then return true end
     end
 
-    local _GROUP = {
-        "saveResponse",
-        "updateStatus",
-        "syncRecordsWithFiles"
-    }
-
-    local _COUNT = 0
-
-    for _, _K in ipairs(_GROUP) do
-        if _TYPE(_GET(_K)) == "function" then
-            _COUNT += 1
-        end
+    local related = {"saveResponse", "updateStatus", "syncRecordsWithFiles"}
+    local found = 0
+    for _, name in ipairs(related) do
+        if type(global(name)) == "function" then found += 1 end
     end
 
-    return _COUNT >= 2
+    return found >= 2
 end
 
-local function _CHECK_GUI()
-    local _NAMES = {
+local function checkGui()
+    local names = {
         capturecodepreviewwindow = true,
         httpspy = true,
         httpspygui = true,
@@ -128,22 +94,77 @@ local function _CHECK_GUI()
         httpsniffer = true
     }
 
-    local _OK, _LIST = _PCALL(function()
+    local descendants = safeGet(function()
         return game:GetService("CoreGui"):GetDescendants()
     end)
 
-    if not _OK or _TYPE(_LIST) ~= "table" then
-        return false
+    if type(descendants) ~= "table" then return false end
+
+    for _, item in ipairs(descendants) do
+        local name = safeGet(function() return item.Name end)
+        if type(name) == "string" then
+            local normalized = string.lower(name):gsub("[^%w]", "")
+            if names[normalized] then return true end
+        end
     end
 
-    for _, _OBJECT in ipairs(_LIST) do
-        local _NAME = _OBJECT.Name
+    return false
+end
 
-        if _TYPE(_NAME) == "string" then
-            local _NORMALIZED = string.lower(_NAME):gsub("[^%w]", "")
+local function apiTargets()
+    local targets = {}
 
-            if _NAMES[_NORMALIZED] then
-                return true
+    local function add(name, getter)
+        local value = safeGet(getter)
+        if type(value) == "function" then
+            targets[#targets + 1] = {name = name, getter = getter, original = value}
+        end
+    end
+
+    add("game.HttpGet", function() return game.HttpGet end)
+    add("game.HttpGetAsync", function() return game.HttpGetAsync end)
+    add("request", function() return global("request") end)
+    add("http_request", function() return global("http_request") end)
+    add("syn.request", function()
+        local value = global("syn")
+        return type(value) == "table" and value.request or nil
+    end)
+    add("http.request", function()
+        local value = global("http")
+        return type(value) == "table" and value.request or nil
+    end)
+
+    return targets
+end
+
+local function snapshot()
+    Watched = apiTargets()
+
+    local raw = global("getrawmetatable") or getrawmetatable
+    if type(raw) == "function" then
+        local mt = safeGet(function() return raw(game) end)
+        if type(mt) == "table" then
+            for _, key in ipairs({"__namecall", "__index", "__newindex"}) do
+                BaseMeta[key] = mt[key]
+            end
+        end
+    end
+end
+
+local function checkReplacements()
+    for _, item in ipairs(Watched) do
+        local current = safeGet(item.getter)
+        if current ~= nil and current ~= item.original then return true end
+    end
+
+    local raw = global("getrawmetatable") or getrawmetatable
+    if type(raw) == "function" then
+        local mt = safeGet(function() return raw(game) end)
+        if type(mt) == "table" then
+            for _, key in ipairs({"__namecall", "__index", "__newindex"}) do
+                if BaseMeta[key] ~= nil and mt[key] ~= BaseMeta[key] then
+                    return true
+                end
             end
         end
     end
@@ -151,159 +172,58 @@ local function _CHECK_GUI()
     return false
 end
 
-local function _CHECK_CLOSURES()
-    local _HTTP_OK, _HTTP = _PCALL(function()
-        return game.HttpGet
-    end)
-
-    if _HTTP_OK and _CLOSURE_KIND(_HTTP) == "Lua" then
-        return true
-    end
-
-    local _LS = _GET("loadstring")
-    if _CLOSURE_KIND(_LS) == "Lua" then
-        return true
-    end
-
-    return false
-end
-
-local function _CHECK_METATABLE()
-    if _TYPE(_RAW) ~= "function" then
-        return false
-    end
-
-    local _OK, _MT = _PCALL(_RAW, game)
-
-    if not _OK or _TYPE(_MT) ~= "table" then
-        return false
-    end
-
-    local _METHODS = {
-        "__namecall",
-        "__index",
-        "__newindex"
-    }
-
-    for _, _K in ipairs(_METHODS) do
-        local _F = _MT[_K]
-
-        if _TYPE(_F) == "function" and _CLOSURE_KIND(_F) == "Lua" then
-            return true
-        end
-
-        local _ORIGINAL = _BASE_MT[_K]
-        if _ORIGINAL and _F ~= _ORIGINAL then
-            return true
+local function checkHookShapes()
+    local luaApis = 0
+    for _, item in ipairs(Watched) do
+        local current = safeGet(item.getter)
+        if type(current) == "function" and closureKind(current) == "Lua" then
+            luaApis += 1
         end
     end
 
-    return false
-end
-
-local function _CHECK_REPLACEMENTS()
-    for _, _ITEM in ipairs(_WATCH) do
-        local _OK, _CURRENT = _PCALL(_ITEM.getter)
-
-        if _OK and _CURRENT ~= _ITEM.original then
-            return true
+    local luaMeta = 0
+    local raw = global("getrawmetatable") or getrawmetatable
+    if type(raw) == "function" then
+        local mt = safeGet(function() return raw(game) end)
+        if type(mt) == "table" then
+            for _, key in ipairs({"__namecall", "__index", "__newindex"}) do
+                if type(mt[key]) == "function" and closureKind(mt[key]) == "Lua" then
+                    luaMeta += 1
+                end
+            end
         end
     end
 
+    return luaApis >= 2 or (luaApis >= 1 and luaMeta >= 1) or luaMeta >= 2
+end
+
+local function check()
+    if checkMarkers() then return true end
+    if checkGui() then return true end
+    if checkReplacements() then return true end
+    if checkHookShapes() then return true end
     return false
 end
 
-local function _CHECK()
-    if _CHECK_GLOBALS() then
-        return true
-    end
+snapshot()
 
-    if _CHECK_GUI() then
-        return true
-    end
-
-    if _CHECK_CLOSURES() then
-        return true
-    end
-
-    if _CHECK_METATABLE() then
-        return true
-    end
-
-    if _CHECK_REPLACEMENTS() then
-        return true
-    end
-
+local ok, suspicious = pcall(check)
+if not ok or suspicious then
+    kick()
     return false
-end
-
-local function _REJECT()
-    if _TRIPPED then
-        return
-    end
-
-    _TRIPPED = true
-    _ACTIVE = false
-
-    _PCALL(function()
-        if _P then
-            _P:Kick("Session integrity verification failed.")
-        end
-    end)
-end
-
-local _MT_OK, _MT = _PCALL(_RAW, game)
-
-if _MT_OK and _TYPE(_MT) == "table" then
-    _BASE_MT.__namecall = _MT.__namecall
-    _BASE_MT.__index = _MT.__index
-    _BASE_MT.__newindex = _MT.__newindex
-end
-
-_SNAP("HttpGet", function()
-    return game.HttpGet
-end)
-
-_SNAP("loadstring", function()
-    return _GET("loadstring")
-end)
-
-_SNAP("getrawmetatable", function()
-    return _GET("getrawmetatable")
-end)
-
-_SNAP("islclosure", function()
-    return _GET("islclosure") or _GET("is_l_closure")
-end)
-
-_SNAP("getgenv", function()
-    return _GET("getgenv")
-end)
-
-local _OK, _FOUND = _PCALL(_CHECK)
-
-if not _OK or _FOUND then
-    _REJECT()
-    return
 end
 
 task.spawn(function()
-    local _START = os.clock()
+    while Active and Player and Player.Parent do
+        task.wait(4)
+        if not Active then break end
 
-    while _ACTIVE and _P and _P.Parent and os.clock() - _START < 30 do
-        task.wait(5)
-
-        if not _ACTIVE then
-            break
-        end
-
-        local _CHECK_OK, _FOUND_NOW = _PCALL(_CHECK)
-
-        if not _CHECK_OK or _FOUND_NOW then
-            _REJECT()
+        local checkOk, found = pcall(check)
+        if not checkOk or found then
+            kick()
             break
         end
     end
-
-    _ACTIVE = false
 end)
+
+return true
