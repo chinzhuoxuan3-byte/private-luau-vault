@@ -1,153 +1,285 @@
-const VERSION = "5.0.0";
-const PLACE_ID = "138857780930989";
+const VERSION = "5.1.0";
+const DEFAULT_PLACE_ID = "138857780930989";
 const WINDOW_MS = 60_000;
-const RATE_LIMIT = 90;
-const CACHE_TTL_MS = 8_000;
+const DEFAULT_RATE_LIMIT = 90;
+const DECOY_RATE_LIMIT = 30;
+const CACHE_TTL_MS = 10_000;
+
 const ROUTES = Object.freeze({
   "/v1/loader": "loader.lua",
   "/v1/guard": "anti_httpspy.lua",
   "/v1/script": "vault/Austerity.lua",
 });
+
 const LIMITS = Object.freeze({
   "loader.lua": 128 * 1024,
   "anti_httpspy.lua": 512 * 1024,
   "vault/Austerity.lua": 4 * 1024 * 1024,
 });
-const DECOY = "⠀⠀⠀⠀⠀⢀⣤⠖⠒⠒⠒⢒⡒⠒⠒⠒⠒⠒⠒⠲⦦⣤⣄⣀⠀⠀⠀⠀⠀\n" +
-"⠀⠀⠀⠀⣠⠟⠀⢀⠠⣐⢭⡐⠂⠬⠭⡁⠐⠒⠀⠀⣀⣒⣒⠐⠈⠙⢦⣄⠀⠀\n" +
-"⠀⠀⠀⣰⠏⠀⠐⠡⠪⠂⣁⣀⣀⣀⡀⠰⠀⠀⠀⢨⠂⠀⠀⠈⢢⠀⠀⢹⠀⠀\n" +
-"⠀⣠⣾⠿⠤⣤⡀⠤⡢⡾⠿⠿⠿⣬⣉⣷⠀⠀⢀⣨⣶⣾⡿⠿⠆⠤⠤⠌⡳⣄\n" +
-"⣰⢫⢁⡾⠋⢹⡙⠓⠦⠤⠴⠛⠀⠀⠈⠁⠀⠀⠀⢹⡀⠀⢠⣄⣤⢶⠲⠍⡎⣾\n" +
-"⢿⠸⠸⡇⠶⢿⡙⠳⢦⣄⣀⠐⠒⠚⣞⢛⣀⡀⠀⠀⢹⣶⢄⡀⠀⣸⡄⠠⣃⣿\n" +
-"⠈⢷⣕⠋⠀⠘⢿⡶⣤⣧⡉⠙⠓⣶⠿⣬⣀⣀⣐⡶⠋⣀⣀⣬⢾⢻⣿⠀⣼⠃\n" +
-"⠀⠀⠙⣦⠀⠀⠈⠳⣄⡟⠛⠿⣶⣯⣤⣀⣀⣏⣉⣙⣏⣉⣸⣧⣼⣾⣿⠀⡇⠀\n" +
-"⠀⠀⠀⠘⢧⡀⠀⠀⠈⠳⣄⡀⣸⠃⠉⠙⢻⠻⠿⢿⡿⢿⡿⢿⢿⣿⡟⠀⣧⠀\n" +
-"⠀⠀⠀⠀⠀⠙⢦⣐⠤⣒⠄⣉⠓⠶⠤⣤⣼⣀⣀⣼⣀⣼⣥⠿⠾⠛⠁⠀⢿⠀\n" +
-"⠀⠀⠀⠀⠀⠀⠀⠈⠙⠦⣭⣐⠉⠴⢂⡤⠀⠐⠀⠒⠒⢀⡀⠀⠄⠁⡠⠀⢸⠀\n" +
-"⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠙⠲⢤⣀⣀⠉⠁⠀⠀⠀⠒⒒⒒⠉⠀⢀⡾⠀\n" +
-"⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠉⠛⠲⠦⠤⠤⠤⠤⠴⠞⠋⠀⠀";
 
-function parseHashes(value) {
-  return String(value || "").split(",").map(item => item.trim().toLowerCase()).filter(item => /^[a-f0-9]{64}$/.test(item));
-}
+const DECOY =
+  "⠀⠀⠀⠀⠀⢀⣤⠖⠒⠒⠒⢒⡒⠒⠒⠒⠒⠒⠒⠲⦦⣤⣄⣀⠀⠀⠀⠀⠀\n" +
+  "⠀⠀⠀⠀⣠⠟⠀⢀⠠⣐⢭⡐⠂⠬⠭⡁⠐⠒⠀⠀⣀⣒⣒⠐⠈⠙⢦⣄⠀⠀\n" +
+  "⠀⠀⠀⣰⠏⠀⠐⠡⠪⠂⣁⣀⣀⣀⡀⠰⠀⠀⠀⢨⠂⠀⠀⠈⢢⠀⠀⢹⠀⠀\n" +
+  "⠀⣠⣾⠿⠤⣤⡀⠤⡢⡾⠿⠿⠿⣬⣉⣷⠀⠀⢀⣨⣶⣾⡿⠿⠆⠤⠤⠌⡳⣄\n" +
+  "⣰⢫⢁⡾⠋⢹⡙⠓⠦⠤⠴⠛⠀⠀⠈⠁⠀⠀⠀⢹⡀⠀⢠⣄⣤⢶⠲⠍⡎⣾\n" +
+  "⢿⠸⠸⡇⠶⢿⡙⠳⢦⣄⣀⠐⠒⠚⣞⢛⣀⡀⠀⠀⢹⣶⢄⡀⠀⣸⡄⠠⣃⣿\n" +
+  "⠈⢷⣕⠋⠀⠘⢿⡶⣤⣧⡉⠙⠓⣶⠿⣬⣀⣀⣐⡶⠋⣀⣀⣬⢾⢻⣿⠀⣼⠃\n" +
+  "⠀⠀⠙⣦⠀⠀⠈⠳⣄⡟⠛⠿⣶⣯⣤⣀⣀⣏⣉⣙⣏⣉⣸⣧⣼⣾⣿⠀⡇⠀\n" +
+  "⠀⠀⠀⠘⢧⡀⠀⠀⠈⠳⣄⡀⣸⠃⠉⠙⢻⠻⠿⢿⡿⢿⡿⢿⢿⣿⡟⠀⣧⠀\n" +
+  "⠀⠀⠀⠀⠀⠙⢦⣐⠤⣒⠄⣉⠓⠶⠤⣤⣼⣀⣀⣼⣀⣼⣥⠿⠾⠛⠁⠀⢿⠀\n" +
+  "⠀⠀⠀⠀⠀⠀⠀⠈⠙⠦⣭⣐⠉⠴⢂⡤⠀⠐⠀⠒⠒⢀⡀⠀⠄⠁⡠⠀⢸⠀\n" +
+  "⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠙⠲⢤⣀⣀⠉⠁⠀⠀⠀⠒⒒⒒⠉⠀⢀⡾⠀\n" +
+  "⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠉⠛⠲⠦⠤⠤⠤⠤⠴⠞⠋⠀⠀";
 
-function equalConstantTime(a, b) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-async function authorize(request, hashes) {
-  if (!hashes.length) return false;
-  const token = /^Bearer ([a-f0-9]{64})$/i.exec(request.headers.get("authorization") || "")?.[1];
-  if (!token) return false;
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token.toLowerCase()));
-  const actual = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
-  return hashes.some(expected => equalConstantTime(actual, expected));
+function sha256(text) {
+  return crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)).then(digest =>
+    [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("")
+  );
 }
 
 export function createGateway(options = {}) {
   const env = options.env || (typeof Bun !== "undefined" ? Bun.env : process.env);
   const fetchImpl = options.fetchImpl || globalThis.fetch;
-  const hashes = parseHashes(env.VAULT_LICENSE_HASHES);
+
   const owner = String(env.GITHUB_OWNER || "chinzhuoxuan3-byte");
   const repo = String(env.GITHUB_REPO || "private-luau-vault");
   const ref = String(env.GITHUB_REF || "main");
-  const token = String(env.GITHUB_TOKEN || "");
-  const placeId = String(env.ALLOWED_PLACE_ID || PLACE_ID);
-  const enabled = env.SERVICE_ENABLED !== "false";
+  const token = String(env.GITHUB_TOKEN || "").trim();
+  const requireToken = String(env.GITHUB_REQUIRE_TOKEN || "false").toLowerCase() === "true";
+  const placeId = String(env.ALLOWED_PLACE_ID || DEFAULT_PLACE_ID);
+  const enabled = String(env.SERVICE_ENABLED || "true").toLowerCase() !== "false";
+  const rateLimit = Math.max(10, Math.min(600, Number(env.ROUTE_RATE_LIMIT) || DEFAULT_RATE_LIMIT));
+
   const buckets = new Map();
   const cache = new Map();
   const pending = new Map();
 
-  function response(body, status = 200, extra = {}) {
-    return new Response(body, { status, headers: {
-      "Content-Type": "text/plain; charset=utf-8",
-      "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
-      "Pragma": "no-cache", "Expires": "0", "X-Content-Type-Options": "nosniff",
-      "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
-      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
-      "X-Gateway-Version": VERSION, ...extra,
-    }});
+  function getClientAddress(request) {
+    for (const name of ["cf-connecting-ip", "x-real-ip"]) {
+      const value = request.headers.get(name);
+      if (value && value.trim()) return value.trim().slice(0, 80);
+    }
+    const forwarded = request.headers.get("x-forwarded-for");
+    if (forwarded) {
+      const chain = forwarded.split(",").map(value => value.trim()).filter(Boolean);
+      if (chain.length) return chain[chain.length - 1].slice(0, 80);
+    }
+    return "unknown";
   }
 
-  function limited(request, route, limit = RATE_LIMIT) {
-    const forwarded = request.headers.get("cf-connecting-ip") || request.headers.get("x-real-ip") || request.headers.get("x-forwarded-for") || "unknown";
-    const key = forwarded.slice(0, 80) + "|" + route;
+  function limited(request, route, limit) {
     const now = Date.now();
+    const key = getClientAddress(request) + "|" + route;
     let bucket = buckets.get(key);
-    if (!bucket || now - bucket.start >= WINDOW_MS) bucket = { start: now, count: 0 };
-    bucket.count++;
-    buckets.set(key, bucket);
-    if (buckets.size > 6000) for (const [k, v] of buckets) if (now - v.start >= WINDOW_MS) buckets.delete(k);
+
+    if (!bucket || now - bucket.startedAt >= WINDOW_MS) {
+      bucket = { startedAt: now, count: 0 };
+      buckets.set(key, bucket);
+    }
+
+    bucket.count += 1;
+
+    if (buckets.size > 6000) {
+      for (const [entry, value] of buckets) {
+        if (now - value.startedAt >= WINDOW_MS) buckets.delete(entry);
+      }
+      while (buckets.size > 6000) {
+        const oldest = buckets.keys().next().value;
+        if (oldest === undefined) break;
+        buckets.delete(oldest);
+      }
+    }
+
     return bucket.count > limit;
   }
 
-  async function resource(file) {
-    const cached = cache.get(file);
-    if (cached && cached.expires > Date.now()) return cached;
-    if (pending.has(file)) return pending.get(file);
-    const task = (async () => {
-      const path = file.split("/").map(encodeURIComponent).join("/");
-      if (!token) return null;
-      const url = "https://api.github.com/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) + "/contents/" + path + "?ref=" + encodeURIComponent(ref);
-      const headers = {
-        Authorization: "Bearer " + token,
-        Accept: "application/vnd.github.raw+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "Private-Luau-Vault-Gateway",
+  function response(body, status = 200, extra = {}) {
+    const requestId = crypto.randomUUID();
+    return new Response(body, {
+      status,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+        "Pragma": "no-cache",
+        "Expires": "0",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+        "X-Request-ID": requestId,
+        "X-Gateway-Version": VERSION,
+        ...extra,
+      },
+    });
+  }
+
+  function decoy(reason, request) {
+    if (!limited(request, "__decoy__", DECOY_RATE_LIMIT)) {
+      console.warn(JSON.stringify({
+        event: "decoy_request",
+        reason,
+        path: new URL(request.url).pathname.slice(0, 120),
+        method: request.method,
+      }));
+    }
+    return response(DECOY, 404, { "X-Gateway-Result": "not_found" });
+  }
+
+  function upstreamFor(file) {
+    const safePath = file.split("/").map(encodeURIComponent).join("/");
+
+    if (token) {
+      return {
+        url: "https://api.github.com/repos/" +
+          encodeURIComponent(owner) + "/" +
+          encodeURIComponent(repo) + "/contents/" +
+          safePath + "?ref=" + encodeURIComponent(ref),
+        headers: {
+          Authorization: "Bearer " + token,
+          Accept: "application/vnd.github.raw+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": "Private-Luau-Vault-Gateway",
+        },
       };
-      const upstream = await fetchImpl(url, { headers, signal: AbortSignal.timeout(8000) });
-      if (!upstream.ok) return null;
-      const length = Number(upstream.headers.get("content-length") || 0);
-      if (length > LIMITS[file]) return null;
-      const body = await upstream.text();
+    }
+
+    if (requireToken) return null;
+
+    return {
+      url: "https://raw.githubusercontent.com/" +
+        encodeURIComponent(owner) + "/" +
+        encodeURIComponent(repo) + "/" +
+        encodeURIComponent(ref) + "/" + safePath,
+      headers: { "User-Agent": "Private-Luau-Vault-Gateway" },
+    };
+  }
+
+  async function getResource(file) {
+    const cached = cache.get(file);
+    if (cached && Date.now() < cached.expiresAt) return cached;
+    if (pending.has(file)) return pending.get(file);
+
+    const task = (async () => {
+      const upstream = upstreamFor(file);
+      if (!upstream) return null;
+
+      const result = await fetchImpl(upstream.url, {
+        method: "GET",
+        headers: upstream.headers,
+        signal: AbortSignal.timeout(8_000),
+      });
+
+      if (!result.ok) {
+        console.error(JSON.stringify({
+          event: "upstream_failure",
+          status: result.status,
+          resource: file,
+        }));
+        return null;
+      }
+
+      const declaredLength = Number(result.headers.get("content-length") || 0);
+      if (Number.isFinite(declaredLength) && declaredLength > LIMITS[file]) return null;
+
+      const body = await result.text();
       const bytes = new TextEncoder().encode(body).length;
       if (!body.trim() || bytes > LIMITS[file]) return null;
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
-      const sha256 = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
-      const value = { body, bytes, sha256, expires: Date.now() + CACHE_TTL_MS };
-      cache.set(file, value);
-      return value;
+
+      const digest = await sha256(body);
+      const item = {
+        body,
+        bytes,
+        sha256: digest,
+        expiresAt: Date.now() + CACHE_TTL_MS,
+      };
+      cache.set(file, item);
+      return item;
     })();
+
     pending.set(file, task);
-    try { return await task; } catch { return null; } finally { pending.delete(file); }
+    try {
+      return await task;
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: "upstream_exception",
+        resource: file,
+        error: error instanceof Error ? error.name : "UnknownError",
+      }));
+      return null;
+    } finally {
+      pending.delete(file);
+    }
   }
 
   return async function handle(request) {
     const url = new URL(request.url);
+
     if (request.method === "GET" && url.pathname === "/healthz") {
-      return new Response(JSON.stringify({ ok: true, version: VERSION, enabled }), {
-        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+      return new Response(JSON.stringify({
+        ok: true,
+        version: VERSION,
+        enabled,
+        access: "public",
+      }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
       });
     }
+
     if (!enabled) return response("Not Found", 404);
-    const decoy = reason => {
-      if (!limited(request, "__decoy__", 30)) console.warn(JSON.stringify({ event: "decoy_request", reason, path: url.pathname }));
-      return response(DECOY);
-    };
-    const segments = url.pathname.toLowerCase().split("/");
-    if (segments.some(segment => segment === ".get" || segment.endsWith(".get"))) return decoy("get_probe");
     if (request.method !== "GET") return response("Not Found", 404);
-    if (url.href.length > 2048) return decoy("oversized_url");
-    const file = ROUTES[url.pathname];
-    if (!file) return decoy("unknown_route");
-    const params = [...url.searchParams.entries()];
-    if (url.pathname === "/v1/loader") {
-      if (params.length !== 1 || params[0][0] !== "placeId" || params[0][1] !== placeId) return decoy("invalid_loader_query");
-    } else if (params.length || !(await authorize(request, hashes))) {
-      return decoy("license_auth_failed");
+    if (url.href.length > 2048) return decoy("oversized_url", request);
+
+    const pathSegments = url.pathname.toLowerCase().split("/");
+    if (pathSegments.some(segment => segment === ".get" || segment.endsWith(".get"))) {
+      return decoy("get_probe", request);
     }
-    if (limited(request, url.pathname)) return decoy("resource_rate_limit");
-    const started = Date.now();
-    const item = await resource(file);
-    if (!item) return response("Protected resource unavailable.", 502, { "X-Gateway-Error": "resource_unavailable" });
-    console.log(JSON.stringify({ event: "gateway_request", route: url.pathname, bytes: item.bytes, elapsedMs: Date.now() - started }));
+
+    const file = ROUTES[url.pathname];
+    if (!file) return decoy("unknown_route", request);
+
+    const params = [...url.searchParams.entries()];
+    if (
+      params.length !== 1 ||
+      params[0][0] !== "placeId" ||
+      params[0][1] !== placeId
+    ) {
+      return decoy("invalid_place_id", request);
+    }
+
+    if (limited(request, url.pathname, rateLimit)) {
+      return response("Too Many Requests", 429, {
+        "Retry-After": "60",
+        "X-Gateway-Result": "rate_limited",
+      });
+    }
+
+    const startedAt = Date.now();
+    const item = await getResource(file);
+
+    if (!item) {
+      return response("Protected resource unavailable.", 502, {
+        "X-Gateway-Error": "resource_unavailable",
+      });
+    }
+
+    console.log(JSON.stringify({
+      event: "gateway_request",
+      route: url.pathname,
+      status: 200,
+      bytes: item.bytes,
+      elapsedMs: Date.now() - startedAt,
+    }));
+
     return response(item.body, 200, {
       "X-Resource-SHA256": item.sha256,
       "X-Resource-Bytes": String(item.bytes),
       ETag: '"' + item.sha256 + '"',
+      "X-Gateway-Result": "ok",
     });
   };
 }
