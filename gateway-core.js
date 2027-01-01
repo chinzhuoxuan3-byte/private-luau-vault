@@ -1,7 +1,8 @@
-const VERSION = "5.4.1";
+const VERSION = "5.5.0";
 const DEFAULT_PLACE_ID = "138857780930989";
 const WINDOW_MS = 60_000;
 const DEFAULT_RATE_LIMIT = 90;
+const DEFAULT_SCRIPT_RATE_LIMIT = 45;
 const DECOY_RATE_LIMIT = 30;
 const CACHE_TTL_MS = 10_000;
 
@@ -53,6 +54,7 @@ export function createGateway(options = {}) {
   const placeId = String(env.ALLOWED_PLACE_ID || DEFAULT_PLACE_ID);
   const enabled = String(env.SERVICE_ENABLED || "true").toLowerCase() !== "false";
   const rateLimit = Math.max(10, Math.min(600, Number(env.ROUTE_RATE_LIMIT) || DEFAULT_RATE_LIMIT));
+  const scriptRateLimit = Math.max(5, Math.min(300, Number(env.SCRIPT_RATE_LIMIT) || DEFAULT_SCRIPT_RATE_LIMIT));
   const pinnedScriptRequired = String(env.PINNED_SCRIPT_PIN_REQUIRED || "true").toLowerCase() !== "false";
   const pinnedScriptSha256 = String(env.PINNED_SCRIPT_SHA256 || "").trim().toLowerCase();
 
@@ -61,16 +63,8 @@ export function createGateway(options = {}) {
   const pending = new Map();
 
   function getClientAddress(request) {
-    for (const name of ["cf-connecting-ip", "x-real-ip"]) {
-      const value = request.headers.get(name);
-      if (value && value.trim()) return value.trim().slice(0, 80);
-    }
-    const forwarded = request.headers.get("x-forwarded-for");
-    if (forwarded) {
-      const chain = forwarded.split(",").map(value => value.trim()).filter(Boolean);
-      if (chain.length) return chain[chain.length - 1].slice(0, 80);
-    }
-    return "unknown";
+    const value = request.headers.get("x-real-ip");
+    return value && value.trim() ? value.trim().slice(0, 80) : "unknown";
   }
 
   function limited(request, route, limit) {
@@ -306,9 +300,11 @@ export function createGateway(options = {}) {
       return decoy("invalid_place_id", request);
     }
 
-    if (limited(request, url.pathname, rateLimit)) {
+    const routeLimit = url.pathname === "/v1/script" ? scriptRateLimit : rateLimit;
+    if (limited(request, url.pathname, routeLimit)) {
       return response("Too Many Requests", 429, {
         "Retry-After": "60",
+        "X-RateLimit-Limit": String(routeLimit),
         "X-Gateway-Result": "rate_limited",
       });
     }
