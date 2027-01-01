@@ -57,7 +57,7 @@ test("health endpoint reports gateway version", async () => {
     const body = await response.json();
     assert.equal(response.status, 200);
     assert.equal(body.ok, true);
-    assert.equal(body.version, "4.2.0");
+    assert.equal(body.version, "4.3.0");
   } finally {
     await app.close();
   }
@@ -84,12 +84,22 @@ test("allowlisted routes return mapped sources and hash headers", async () => {
   }
 });
 
-test("wrong PlaceId, extra parameters and unknown routes are rejected", async () => {
+test("wrong PlaceId, extra parameters and unknown GET paths return Troll Face", async () => {
   const app = await startServer();
   try {
-    assert.equal((await fetch(app.base + "/v1/script?placeId=1")).status, 404);
-    assert.equal((await fetch(app.base + "/v1/script?placeId=" + PLACE_ID + "&x=1")).status, 404);
-    assert.equal((await fetch(app.base + "/v1/other?placeId=" + PLACE_ID)).status, 404);
+    const urls = [
+      app.base + "/v1/script?placeId=1",
+      app.base + "/v1/script?placeId=" + PLACE_ID + "&x=1",
+      app.base + "/v1/other?placeId=" + PLACE_ID,
+      app.base + "/.get",
+      app.base + "/get",
+    ];
+    for (const url of urls) {
+      const response = await fetch(url);
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-type"), /image\\/svg\\+xml/);
+      assert.match(await response.text(), /aria-label="Troll face"/);
+    }
   } finally {
     await app.close();
   }
