@@ -23,8 +23,10 @@ local function validDecoy(value)
     end
 
     local _, lineCount = value:gsub("\n", "")
-    return lineCount == 12 and value:sub(1, 9) == "⠀⠀⠀⠀⠀"
+    return lineCount == 12 and value:sub(1, #"⠀⠀⠀⠀⠀") == "⠀⠀⠀⠀⠀"
 end
+
+local fetch
 
 local function returnDecoy()
     local ok, body = pcall(function()
@@ -93,7 +95,7 @@ local function getHeader(headers, name)
     end
 end
 
-function fetch(route, acceptDecoy)
+fetch = function(route, acceptDecoy)
     local url = GATEWAY .. route .. "?placeId=" .. PLACE_ID
     local lastError = "Gateway request failed."
 
