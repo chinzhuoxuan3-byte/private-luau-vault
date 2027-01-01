@@ -1,139 +1,57 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
 
-const PLACE_ID = "138857780930989";
-const requested = [];
-const failures = new Set();
-
+const KEY = "a".repeat(64);
+const HASH = createHash("sha256").update(KEY).digest("hex");
 const oldFetch = globalThis.fetch;
-const oldEnv = {
-  ALLOWED_PLACE_ID: Bun.env.ALLOWED_PLACE_ID,
-  GITHUB_OWNER: Bun.env.GITHUB_OWNER,
-  GITHUB_REPO: Bun.env.GITHUB_REPO,
-  GITHUB_REF: Bun.env.GITHUB_REF,
-  GITHUB_TOKEN: Bun.env.GITHUB_TOKEN,
-  SERVICE_ENABLED: Bun.env.SERVICE_ENABLED,
+const oldEnv = { ...Bun.env };
+const sources = {
+  "/repos/test-owner/test-vault/contents/loader.lua": "return 'loader'",
+  "/repos/test-owner/test-vault/contents/anti_httpspy.lua": "return true",
+  "/repos/test-owner/test-vault/contents/vault/Austerity.lua": "return 'payload'",
 };
 
-Bun.env.ALLOWED_PLACE_ID = PLACE_ID;
 Bun.env.GITHUB_OWNER = "test-owner";
 Bun.env.GITHUB_REPO = "test-vault";
 Bun.env.GITHUB_REF = "main";
-Bun.env.GITHUB_TOKEN = "";
+Bun.env.GITHUB_TOKEN = "test-token";
+Bun.env.VAULT_LICENSE_HASHES = HASH;
+Bun.env.ALLOWED_PLACE_ID = "138857780930989";
 Bun.env.SERVICE_ENABLED = "true";
 
-globalThis.fetch = async (input, init) => {
+globalThis.fetch = async input => {
   const url = new URL(String(input));
-  requested.push({ url: url.toString(), method: init?.method || "GET" });
-
-  const pieces = url.pathname.split("/").filter(Boolean);
-  const file = pieces.slice(3).join("/");
-
-  if (failures.has(file)) {
-    return new Response("upstream unavailable", { status: 503 });
-  }
-
-  const sources = {
-    "loader.lua": "return 'loader'",
-    "anti_httpspy.lua": "return true",
-    "vault/Austerity.lua": "return 'payload'",
-  };
-  const body = sources[file];
-
-  if (!body) return new Response("not found", { status: 404 });
-
-  return new Response(body, {
-    status: 200,
-    headers: { "content-length": String(new TextEncoder().encode(body).length) },
-  });
+  expect(url.hostname).toBe("api.github.com");
+  const body = sources[url.pathname];
+  return new Response(body || "missing", { status: body ? 200 : 404 });
 };
 
-const gatewayModule = await import("../railway/gateway.ts?bun-integration");
-const handler = gatewayModule.default.fetch;
+const { default: gateway } = await import("../railway/gateway.ts?license-test");
 
-test("production Bun gateway integration", async () => {
+test("Bun production gateway requires a license and uses private GitHub API", async () => {
   try {
-    const health = await handler(new Request("https://gateway.test/healthz"));
-    expect(health.status).toBe(200);
-    expect(await health.json()).toEqual({
-      ok: true,
-      version: "4.4.0",
-      enabled: true,
-    });
+    const health = await gateway.fetch(new Request("https://gateway.test/healthz"));
+    expect(await health.json()).toEqual({ ok: true, version: "5.0.0", enabled: true });
 
-    const beforeRejectedRequests = requested.length;
-    const wrongPlace = await handler(new Request("https://gateway.test/v1/loader?placeId=1"));
-    const extraParam = await handler(new Request(
-      "https://gateway.test/v1/loader?placeId=" + PLACE_ID + "&extra=1",
-    ));
-    const duplicatePlace = await handler(new Request(
-      "https://gateway.test/v1/loader?placeId=" + PLACE_ID + "&placeId=" + PLACE_ID,
-    ));
-    const unknownRoute = await handler(new Request(
-      "https://gateway.test/v1/unknown?placeId=" + PLACE_ID,
-    ));
-    const nonGet = await handler(new Request(
-      "https://gateway.test/v1/loader?placeId=" + PLACE_ID,
-      { method: "POST" },
-    ));
+    const denied = await gateway.fetch(new Request("https://gateway.test/v1/script?placeId=138857780930989"));
+    expect(await denied.text()).toContain("⢀⣤⠖⠒");
 
-    expect(wrongPlace.status).toBe(200);
-    expect(wrongPlace.headers.get("content-type")).toContain("text/plain");
-    expect(await wrongPlace.text()).toContain('⢀⣤⠖⠒');
-    expect(extraParam.status).toBe(200);
-    expect(extraParam.headers.get("content-type")).toContain("text/plain");
-    expect(duplicatePlace.status).toBe(200);
-    expect(duplicatePlace.headers.get("content-type")).toContain("text/plain");
-    expect(unknownRoute.status).toBe(200);
-    expect(unknownRoute.headers.get("content-type")).toContain("text/plain");
-    expect(nonGet.status).toBe(404);
-
-    const dotGet = await handler(new Request("https://gateway.test/.get"));
-    const getRoute = await handler(new Request("https://gateway.test/get"));
-    expect(dotGet.status).toBe(200);
-    expect(getRoute.status).toBe(200);
-    expect((await dotGet.text())).toContain('⢀⣤⠖⠒');
-    expect((await getRoute.text())).toContain('⢀⣤⠖⠒');
-    expect(requested.length).toBe(beforeRejectedRequests);
-
-    const loader = await handler(new Request(
-      "https://gateway.test/v1/loader?placeId=" + PLACE_ID,
-    ));
-    expect(loader.status).toBe(200);
+    const loader = await gateway.fetch(new Request("https://gateway.test/v1/loader?placeId=138857780930989"));
     expect(await loader.text()).toBe("return 'loader'");
-    expect(loader.headers.get("x-gateway-version")).toBe("4.4.0");
-    expect(loader.headers.get("cache-control")).toContain("no-store");
-    expect(loader.headers.get("x-resource-sha256")).toMatch(/^[a-f0-9]{64}$/);
 
-    const guard = await handler(new Request(
-      "https://gateway.test/v1/guard?placeId=" + PLACE_ID,
-    ));
-    expect(guard.status).toBe(200);
+    const guard = await gateway.fetch(new Request("https://gateway.test/v1/guard", {
+      headers: { Authorization: "Bearer " + KEY },
+    }));
     expect(await guard.text()).toBe("return true");
 
-    failures.add("vault/Austerity.lua");
-    const failedScript = await handler(new Request(
-      "https://gateway.test/v1/script?placeId=" + PLACE_ID,
-    ));
-    expect(failedScript.status).toBe(502);
-    expect(await failedScript.text()).toBe("Protected resource unavailable.");
-
-    const rawRequests = requested.filter(entry =>
-      new URL(entry.url).hostname === "raw.githubusercontent.com"
-    );
-    expect(rawRequests.length).toBe(3);
-    expect(rawRequests.every(entry => entry.method === "GET")).toBe(true);
-
-    let lastLimited;
-    for (let i = 0; i < 91; i++) {
-      lastLimited = await handler(new Request("https://gateway.test/v1/loader?placeId=" + PLACE_ID));
-    }
-    expect(lastLimited.status).toBe(200);
-    expect(await lastLimited.text()).toContain("⢀⣤⠖⠒");
+    const script = await gateway.fetch(new Request("https://gateway.test/v1/script", {
+      headers: { Authorization: "Bearer " + KEY },
+    }));
+    expect(await script.text()).toBe("return 'payload'");
+    expect(script.headers.get("x-resource-sha256")).toMatch(/^[a-f0-9]{64}$/);
   } finally {
     globalThis.fetch = oldFetch;
-    for (const [key, value] of Object.entries(oldEnv)) {
-      if (value === undefined) delete Bun.env[key];
-      else Bun.env[key] = value;
-    }
+    for (const key of Object.keys(Bun.env)) delete Bun.env[key];
+    Object.assign(Bun.env, oldEnv);
   }
 });
