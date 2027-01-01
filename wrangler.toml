@@ -1,0 +1,39 @@
+name = "private-luau-vault-gateway"
+main = "cloudflare/worker.js"
+compatibility_date = "2027-01-02"
+workers_dev = true
+preview_urls = false
+
+[vars]
+SERVICE_ENABLED = "true"
+ALLOWED_PLACE_ID = "138857780930989"
+PINNED_SCRIPT_PIN_REQUIRED = "true"
+PINNED_SCRIPT_SHA256 = "1f6686a4f09ebc518c4c5120c668c6cd2782dec7af9a81c6c1f9c5aa830b3ca6"
+
+[[r2_buckets]]
+binding = "VAULT_BUCKET"
+bucket_name = "private-luau-vault-runtime"
+
+[[ratelimits]]
+name = "ROUTE_LIMITER"
+namespace_id = "13885778093098901"
+
+[ratelimits.simple]
+limit = 90
+period = 60
+
+[[ratelimits]]
+name = "SCRIPT_LIMITER"
+namespace_id = "13885778093098902"
+
+[ratelimits.simple]
+limit = 45
+period = 60
+
+[[ratelimits]]
+name = "DECOY_LIMITER"
+namespace_id = "13885778093098903"
+
+[ratelimits.simple]
+limit = 30
+period = 60

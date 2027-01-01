@@ -19,6 +19,10 @@ jobs:
         uses: oven-sh/setup-bun@v2
       - name: Check migration worker syntax
         run: node --check scripts/migrate-storage.js
+      - name: Check Cloudflare worker syntax
+        run: node --check cloudflare/worker.js
+      - name: Check Cloudflare R2 migration syntax
+        run: node --check scripts/migrate-cloudflare-r2.js
       - name: Run Node.js tests
         run: npm test
       - name: Run production Bun gateway integration tests
