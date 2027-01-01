@@ -1,54 +1,53 @@
-import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
 
-const KEY = "a".repeat(64);
-const HASH = createHash("sha256").update(KEY).digest("hex");
+const PLACE_ID = "138857780930989";
 const oldFetch = globalThis.fetch;
 const oldEnv = { ...Bun.env };
 const sources = {
-  "/repos/test-owner/test-vault/contents/loader.lua": "return 'loader'",
-  "/repos/test-owner/test-vault/contents/anti_httpspy.lua": "return true",
-  "/repos/test-owner/test-vault/contents/vault/Austerity.lua": "return 'payload'",
+  "/chinzhuoxuan3-byte/private-luau-vault/main/loader.lua": "return 'loader'",
+  "/chinzhuoxuan3-byte/private-luau-vault/main/anti_httpspy.lua": "return true",
+  "/chinzhuoxuan3-byte/private-luau-vault/main/vault/Austerity.lua": "return 'payload'",
 };
 
-Bun.env.GITHUB_OWNER = "test-owner";
-Bun.env.GITHUB_REPO = "test-vault";
+Bun.env.GITHUB_OWNER = "chinzhuoxuan3-byte";
+Bun.env.GITHUB_REPO = "private-luau-vault";
 Bun.env.GITHUB_REF = "main";
-Bun.env.GITHUB_TOKEN = "test-token";
-Bun.env.VAULT_LICENSE_HASHES = HASH;
-Bun.env.ALLOWED_PLACE_ID = "138857780930989";
+Bun.env.GITHUB_TOKEN = "";
+Bun.env.GITHUB_REQUIRE_TOKEN = "false";
+Bun.env.ALLOWED_PLACE_ID = PLACE_ID;
 Bun.env.SERVICE_ENABLED = "true";
 
 globalThis.fetch = async input => {
   const url = new URL(String(input));
-  expect(url.hostname).toBe("api.github.com");
+  expect(url.hostname).toBe("raw.githubusercontent.com");
   const body = sources[url.pathname];
   return new Response(body || "missing", { status: body ? 200 : 404 });
 };
 
-const { default: gateway } = await import("../railway/gateway.ts?license-test");
+const { default: gateway } = await import("../railway/gateway.ts?public-test");
 
-test("Bun production gateway requires a license and uses private GitHub API", async () => {
+test("Bun production adapter serves public routes without a license", async () => {
   try {
     const health = await gateway.fetch(new Request("https://gateway.test/healthz"));
-    expect(await health.json()).toEqual({ ok: true, version: "5.0.0", enabled: true });
+    expect(await health.json()).toEqual({
+      ok: true,
+      version: "5.1.0",
+      enabled: true,
+      access: "public",
+    });
 
-    const denied = await gateway.fetch(new Request("https://gateway.test/v1/script?placeId=138857780930989"));
-    expect(await denied.text()).toContain("⢀⣤⠖⠒");
-
-    const loader = await gateway.fetch(new Request("https://gateway.test/v1/loader?placeId=138857780930989"));
-    expect(await loader.text()).toBe("return 'loader'");
-
-    const guard = await gateway.fetch(new Request("https://gateway.test/v1/guard", {
-      headers: { Authorization: "Bearer " + KEY },
-    }));
-    expect(await guard.text()).toBe("return true");
-
-    const script = await gateway.fetch(new Request("https://gateway.test/v1/script", {
-      headers: { Authorization: "Bearer " + KEY },
-    }));
-    expect(await script.text()).toBe("return 'payload'");
-    expect(script.headers.get("x-resource-sha256")).toMatch(/^[a-f0-9]{64}$/);
+    for (const [route, expected] of [
+      ["loader", "return 'loader'"],
+      ["guard", "return true"],
+      ["script", "return 'payload'"],
+    ]) {
+      const response = await gateway.fetch(new Request(
+        "https://gateway.test/v1/" + route + "?placeId=" + PLACE_ID
+      ));
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(expected);
+      expect(response.headers.get("x-resource-sha256")).toMatch(/^[a-f0-9]{64}$/);
+    }
   } finally {
     globalThis.fetch = oldFetch;
     for (const key of Object.keys(Bun.env)) delete Bun.env[key];
