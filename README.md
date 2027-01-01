@@ -15,7 +15,7 @@ loadstring(game:HttpGet("https://ys-hub-protection-gateway-production.up.railway
 - GET /v1/guard?placeId=... — environment guard.
 - GET /v1/script?placeId=... — protected Luau payload.
 
-The gateway only serves these three allowlisted files. It validates the exact PlaceId query, applies per-client/per-route rate limits, enforces response-size limits, and returns no-store responses with SHA-256 metadata headers. Unknown GET paths and invalid resource queries receive a built-in Troll Face SVG; the three valid loader routes remain unchanged. Non-GET requests are still rejected.
+The gateway only serves these three allowlisted files. Valid resource routes have a per-caller limit of 90 requests per minute; excess requests receive the same ASCII decoy response. It validates the exact PlaceId query, applies per-client/per-route rate limits, enforces response-size limits, and returns no-store responses with SHA-256 metadata headers. Unknown GET paths, invalid PlaceId/query combinations, path segments ending in `.get`, oversized URLs, and requests exceeding per-route limits receive only the configured multiline Unicode ASCII art as `text/plain`. No image or remote asset is used. Suspicious requests are logged without recording the caller's raw IP, and decoy responses have a separate per-caller limit. The three valid loader routes remain unchanged.
 
 The loader retries a failed HTTP request once, resolves loadstring from the executor environment with a standard fallback, compiles the guard before requesting the main payload, and only executes the payload after the guard returns true.
 
