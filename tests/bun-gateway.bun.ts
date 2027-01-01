@@ -56,7 +56,7 @@ test("production Bun gateway integration", async () => {
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({
       ok: true,
-      version: "4.2.0",
+      version: "4.3.0",
       enabled: true,
     });
 
@@ -76,11 +76,23 @@ test("production Bun gateway integration", async () => {
       { method: "POST" },
     ));
 
-    expect(wrongPlace.status).toBe(404);
-    expect(extraParam.status).toBe(404);
-    expect(duplicatePlace.status).toBe(404);
-    expect(unknownRoute.status).toBe(404);
+    expect(wrongPlace.status).toBe(200);
+    expect(wrongPlace.headers.get("content-type")).toContain("image/svg+xml");
+    expect(await wrongPlace.text()).toContain('aria-label="Troll face"');
+    expect(extraParam.status).toBe(200);
+    expect(extraParam.headers.get("content-type")).toContain("image/svg+xml");
+    expect(duplicatePlace.status).toBe(200);
+    expect(duplicatePlace.headers.get("content-type")).toContain("image/svg+xml");
+    expect(unknownRoute.status).toBe(200);
+    expect(unknownRoute.headers.get("content-type")).toContain("image/svg+xml");
     expect(nonGet.status).toBe(404);
+
+    const dotGet = await handler(new Request("https://gateway.test/.get"));
+    const getRoute = await handler(new Request("https://gateway.test/get"));
+    expect(dotGet.status).toBe(200);
+    expect(getRoute.status).toBe(200);
+    expect((await dotGet.text())).toContain('aria-label="Troll face"');
+    expect((await getRoute.text())).toContain('aria-label="Troll face"');
     expect(requested.length).toBe(beforeRejectedRequests);
 
     const loader = await handler(new Request(
