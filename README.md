@@ -50,5 +50,5 @@ Run:
 
 ~~~sh
 npm test
-bun test tests/bun-gateway.bun.ts
+bun test ./tests/bun-gateway.bun.ts
 ~~~
