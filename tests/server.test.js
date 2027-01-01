@@ -97,7 +97,7 @@ test("wrong PlaceId, extra parameters and unknown GET paths return Troll Face", 
     for (const url of urls) {
       const response = await fetch(url);
       assert.equal(response.status, 200);
-      assert.match(response.headers.get("content-type"), /image\\/svg\\+xml/);
+      assert.ok(response.headers.get("content-type").includes("image/svg+xml"));
       assert.match(await response.text(), /aria-label="Troll face"/);
     }
   } finally {
