@@ -278,6 +278,14 @@ test("a changed final script is rejected when its pinned digest does not match",
   });
 });
 
+test("private storage mode fails closed instead of falling back to public GitHub", async () => {
+  await withServer(async base => {
+    const response = await fetch(base + "/v1/script?placeId=" + PLACE_ID);
+    assert.equal(response.status, 502);
+    assert.equal(await response.text(), "Protected resource unavailable.");
+  }, { PRIVATE_STORAGE_REQUIRED: "true" });
+});
+
 test("disabled service rejects all protected routes", async () => {
   await withServer(async base => {
     const response = await fetch(base + "/v1/loader?placeId=" + PLACE_ID);
