@@ -56,7 +56,7 @@ test("production Bun gateway integration", async () => {
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({
       ok: true,
-      version: "4.3.0",
+      version: "4.4.0",
       enabled: true,
     });
 
@@ -77,22 +77,22 @@ test("production Bun gateway integration", async () => {
     ));
 
     expect(wrongPlace.status).toBe(200);
-    expect(wrongPlace.headers.get("content-type")).toContain("image/svg+xml");
-    expect(await wrongPlace.text()).toContain('aria-label="Troll face"');
+    expect(wrongPlace.headers.get("content-type")).toContain("text/plain");
+    expect(await wrongPlace.text()).toContain('⢀⣤⠖⠒');
     expect(extraParam.status).toBe(200);
-    expect(extraParam.headers.get("content-type")).toContain("image/svg+xml");
+    expect(extraParam.headers.get("content-type")).toContain("text/plain");
     expect(duplicatePlace.status).toBe(200);
-    expect(duplicatePlace.headers.get("content-type")).toContain("image/svg+xml");
+    expect(duplicatePlace.headers.get("content-type")).toContain("text/plain");
     expect(unknownRoute.status).toBe(200);
-    expect(unknownRoute.headers.get("content-type")).toContain("image/svg+xml");
+    expect(unknownRoute.headers.get("content-type")).toContain("text/plain");
     expect(nonGet.status).toBe(404);
 
     const dotGet = await handler(new Request("https://gateway.test/.get"));
     const getRoute = await handler(new Request("https://gateway.test/get"));
     expect(dotGet.status).toBe(200);
     expect(getRoute.status).toBe(200);
-    expect((await dotGet.text())).toContain('aria-label="Troll face"');
-    expect((await getRoute.text())).toContain('aria-label="Troll face"');
+    expect((await dotGet.text())).toContain('⢀⣤⠖⠒');
+    expect((await getRoute.text())).toContain('⢀⣤⠖⠒');
     expect(requested.length).toBe(beforeRejectedRequests);
 
     const loader = await handler(new Request(
@@ -100,7 +100,7 @@ test("production Bun gateway integration", async () => {
     ));
     expect(loader.status).toBe(200);
     expect(await loader.text()).toBe("return 'loader'");
-    expect(loader.headers.get("x-gateway-version")).toBe("4.3.0");
+    expect(loader.headers.get("x-gateway-version")).toBe("4.4.0");
     expect(loader.headers.get("cache-control")).toContain("no-store");
     expect(loader.headers.get("x-resource-sha256")).toMatch(/^[a-f0-9]{64}$/);
 
@@ -122,6 +122,13 @@ test("production Bun gateway integration", async () => {
     );
     expect(rawRequests.length).toBe(3);
     expect(rawRequests.every(entry => entry.method === "GET")).toBe(true);
+
+    let lastLimited;
+    for (let i = 0; i < 91; i++) {
+      lastLimited = await handler(new Request("https://gateway.test/v1/loader?placeId=" + PLACE_ID));
+    }
+    expect(lastLimited.status).toBe(200);
+    expect(await lastLimited.text()).toContain("⢀⣤⠖⠒");
   } finally {
     globalThis.fetch = oldFetch;
     for (const [key, value] of Object.entries(oldEnv)) {
