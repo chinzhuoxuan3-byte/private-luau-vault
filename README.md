@@ -10,11 +10,11 @@ The Cloudflare implementation and release workflow are prepared in this reposito
 
 The existing bootstrap is retained temporarily:
 
-\`\`\`lua
+```lua
 loadstring(game:HttpGet("https://ys-hub-protection-gateway-production.up.railway.app/v1/loader?placeId="..game.PlaceId))()
-\`\`\`
+```
 
-After Cloudflare deploys, use the exact \`workers.dev\` URL printed by the release workflow to update the \`GATEWAY\` base URL in \`loader.lua\` and the guard URL in \`anti_httpspy.lua\`. The route suffixes remain \`/v1/loader\`, \`/v1/guard\`, and \`/v1/script\`.
+After Cloudflare deploys, use the exact `workers.dev` URL printed by the release workflow to update the `GATEWAY` base URL in `loader.lua` and the guard URL in `anti_httpspy.lua`. The route suffixes remain `/v1/loader`, `/v1/guard`, and `/v1/script`.
 
 ## Architecture
 
@@ -28,12 +28,12 @@ After Cloudflare deploys, use the exact \`workers.dev\` URL printed by the relea
 
 | Object key | Source |
 | --- | --- |
-| \`runtime/loader.lua\` | \`loader.lua\` |
-| \`runtime/anti_httpspy.lua\` | \`anti_httpspy.lua\` |
-| \`runtime/Austerity.lua\` | \`vault/Austerity.lua\` |
-| \`runtime/manifest.json\` | Generated after object upload and read-back verification |
+| `runtime/loader.lua` | `loader.lua` |
+| `runtime/anti_httpspy.lua` | `anti_httpspy.lua` |
+| `runtime/Austerity.lua` | `vault/Austerity.lua` |
+| `runtime/manifest.json` | Generated after object upload and read-back verification |
 
-The R2 bucket name is \`private-luau-vault-runtime\`. The migration job creates it in the APAC location hint if it does not already exist.
+The R2 bucket name is `private-luau-vault-runtime`. The migration job creates it in the APAC location hint if it does not already exist.
 
 ## One-time Cloudflare setup
 
@@ -60,35 +60,35 @@ In this repository, open **Settings → Secrets and variables → Actions → Ne
 
 | Secret | Value |
 | --- | --- |
-| \`CLOUDFLARE_API_TOKEN\` | The Cloudflare account API token |
-| \`CLOUDFLARE_ACCOUNT_ID\` | The Cloudflare account ID |
+| `CLOUDFLARE_API_TOKEN` | The Cloudflare account API token |
+| `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account ID |
 
 No R2 S3 access key or secret is needed by this workflow. The migration script uses the Cloudflare API directly.
 
 ### 3. Confirm a workers.dev subdomain
 
-In Cloudflare Dashboard, open **Workers & Pages** and enable or confirm the account's \`workers.dev\` subdomain. The deployed Worker is named \`private-luau-vault-gateway\`.
+In Cloudflare Dashboard, open **Workers & Pages** and enable or confirm the account's `workers.dev` subdomain. The deployed Worker is named `private-luau-vault-gateway`.
 
 ## Deploy and migrate
 
 1. Open the repository's **Actions** tab.
 2. Choose **Cloudflare release**.
-3. Select **Run workflow** and keep \`migrate-and-deploy\`.
+3. Select **Run workflow** and keep `migrate-and-deploy`.
 4. The workflow runs the tests, creates the R2 bucket if needed, uploads the three source files, reads each object back and verifies the SHA-256 digest, writes the manifest last, then deploys the Worker.
-5. Copy the exact \`workers.dev\` URL from the deployment output.
+5. Copy the exact `workers.dev` URL from the deployment output.
 
-The workflow also supports \`migrate-only\` and \`deploy-only\`. Use \`migrate-and-deploy\` for the first release so the Worker is not deployed before its R2 objects exist.
+The workflow also supports `migrate-only` and `deploy-only`. Use `migrate-and-deploy` for the first release so the Worker is not deployed before its R2 objects exist.
 
 ## Verification and cutover
 
 Before changing any client URL:
 
 1. Confirm the R2 bucket contains all four keys listed above.
-2. Request \`/healthz\` and expect HTTP 200 with body \`ok\`.
-3. Request each of \`/v1/loader\`, \`/v1/guard\`, and \`/v1/script\` with the configured \`placeId\`.
-4. Confirm HTTP 200, the expected source body, and the \`X-Resource-SHA256\` and \`X-Resource-Bytes\` headers.
-5. Confirm an incorrect \`placeId\` is rejected and that a modified R2 object returns HTTP 502.
-6. Only then update the URLs in \`loader.lua\` and \`anti_httpspy.lua\`, update the public bootstrap URL, and run the checks again.
+2. Request `/healthz` and expect HTTP 200 with body `ok`.
+3. Request each of `/v1/loader`, `/v1/guard`, and `/v1/script` with the configured `placeId`.
+4. Confirm HTTP 200, the expected source body, and the `X-Resource-SHA256` and `X-Resource-Bytes` headers.
+5. Confirm an incorrect `placeId` is rejected and that a modified R2 object returns HTTP 502.
+6. Only then update the URLs in `loader.lua` and `anti_httpspy.lua`, update the public bootstrap URL, and run the checks again.
 7. After the Worker is serving all resources from R2 and the migration workflow is no longer needed, you may change this GitHub repository to Private. Keep GitHub Actions enabled for future controlled releases.
 
 Do not treat a successful GitHub workflow start as a successful deployment. Confirm the workflow job completes successfully and test the live Worker endpoints.
@@ -96,26 +96,26 @@ Do not treat a successful GitHub workflow start as a successful deployment. Conf
 ## Public access model and limitations
 
 - All users can use the script; there is no per-person key.
-- \`placeId\` is a compatibility gate, not authentication. A determined user can copy the ID and call the public endpoints directly.
+- `placeId` is a compatibility gate, not authentication. A determined user can copy the ID and call the public endpoints directly.
 - Cloudflare Rate Limiting bindings are approximate per location. Mobile carriers and shared networks can place many users behind one IP address; a strict global quota would require a Durable Object or another shared counter.
 - A public script cannot be made secret from its users. The client must receive code to execute, so a determined user can inspect or save the downloaded source.
-- The shared Jnkie \`SCRIPT_KEY\` in the final execution wrapper is client-visible and extractable by every user. Treat it as public and rotate it through Jnkie if it is revoked or abused.
-- The gateway's SHA-256 pin covers the wrapper in \`vault/Austerity.lua\` only. The Jnkie payload is fetched directly by each client and is not mirrored or integrity-pinned by this gateway.
+- The shared Jnkie `SCRIPT_KEY` in the final execution wrapper is client-visible and extractable by every user. Treat it as public and rotate it through Jnkie if it is revoked or abused.
+- The gateway's SHA-256 pin covers the wrapper in `vault/Austerity.lua` only. The Jnkie payload is fetched directly by each client and is not mirrored or integrity-pinned by this gateway.
 
 ## Pinned execution source
 
 The current final execution wrapper is pinned with SHA-256:
 
-\`\`\`text
+```text
 1f6686a4f09ebc518c4c5120c668c6cd2782dec7af9a81c6c1f9c5aa830b3ca6
-\`\`\`
+```
 
-Keep \`PINNED_SCRIPT_PIN_REQUIRED=true\` and update the hash in \`wrangler.toml\` and the release workflow only when the approved final execution source changes.
+Keep `PINNED_SCRIPT_PIN_REQUIRED=true` and update the hash in `wrangler.toml` and the release workflow only when the approved final execution source changes.
 
 ## Tests
 
-\`\`\`bash
+```bash
 npm test
 node --check cloudflare/worker.js
 node --check scripts/migrate-cloudflare-r2.js
-\`\`\`
+```
