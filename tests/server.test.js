@@ -213,6 +213,40 @@ test("upstream HTML and malformed content are never served as protected Lua", as
   });
 });
 
+test("script rate limiting uses X-Real-IP and ignores spoofed forwarding headers", async () => {
+  await withServer(async base => {
+    let lastResponse;
+
+    for (let i = 0; i < 45; i++) {
+      lastResponse = await fetch(base + "/v1/script?placeId=" + PLACE_ID, {
+        headers: {
+          "X-Real-IP": "198.51.100.42",
+          "X-Forwarded-For": "203.0.113." + ((i % 200) + 1),
+          "CF-Connecting-IP": "192.0.2." + ((i % 200) + 1),
+        },
+      });
+      assert.equal(lastResponse.status, 200);
+    }
+
+    lastResponse = await fetch(base + "/v1/script?placeId=" + PLACE_ID, {
+      headers: {
+        "X-Real-IP": "198.51.100.42",
+        "X-Forwarded-For": "203.0.113.250",
+        "CF-Connecting-IP": "192.0.2.250",
+      },
+    });
+
+    assert.equal(lastResponse.status, 429);
+    assert.equal(lastResponse.headers.get("x-ratelimit-limit"), "45");
+    assert.equal(lastResponse.headers.get("retry-after"), "60");
+
+    const otherAddress = await fetch(base + "/v1/script?placeId=" + PLACE_ID, {
+      headers: { "X-Real-IP": "198.51.100.43" },
+    });
+    assert.equal(otherAddress.status, 200);
+  });
+});
+
 test("compressed upstream Content-Length is not compared with decoded source bytes", async () => {
   await withServer(async base => {
     const response = await fetch(base + "/v1/script?placeId=" + PLACE_ID);
