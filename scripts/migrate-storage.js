@@ -79,7 +79,7 @@ async function verifyExisting(client, bucket, activePinnedScriptSha256) {
       if (!entry || !Number.isSafeInteger(entry.bytes) ||
           !/^[a-f0-9]{64}$/.test(String(entry.sha256 || ""))) return false;
       if (item.key === "runtime/Austerity.lua" && pinnedScriptSha256 &&
-          entry.sha256 !== pinnedScriptSha256) return false;
+          entry.sha256 !== activePinnedScriptSha256) return false;
 
       const stored = await readObject(client, bucket, item.key, item.maxBytes);
       if (stored.length !== entry.bytes || sha256(stored) !== entry.sha256) return false;
@@ -121,7 +121,7 @@ async function migrate() {
   });
 
   try {
-    if (await verifyExisting(client, bucket, pinnedScriptSha256)) {
+    if (await verifyExisting(client, bucket, activePinnedScriptSha256)) {
       console.info(JSON.stringify({ event: "storage_migration_verified_existing", bucket }));
       return;
     }
