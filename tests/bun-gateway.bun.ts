@@ -100,7 +100,7 @@ test("production Bun gateway integration", async () => {
     ));
     expect(loader.status).toBe(200);
     expect(await loader.text()).toBe("return 'loader'");
-    expect(loader.headers.get("x-gateway-version")).toBe("4.2.0");
+    expect(loader.headers.get("x-gateway-version")).toBe("4.3.0");
     expect(loader.headers.get("cache-control")).toContain("no-store");
     expect(loader.headers.get("x-resource-sha256")).toMatch(/^[a-f0-9]{64}$/);
 
