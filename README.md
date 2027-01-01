@@ -39,13 +39,20 @@ The R2 bucket name is \`private-luau-vault-runtime\`. The migration job creates 
 
 ### 1. Create a Cloudflare API token
 
-Create an account API token with these permissions:
+First create the Worker once in the Cloudflare Dashboard:
 
-- **Workers Scripts Write** — deploy the Worker.
-- **Workers R2 Storage Read** and **Workers R2 Storage Write** — create the bucket, upload source objects, and read them back for verification.
-- **Account Settings Read** — allow Wrangler to resolve account details during deployment.
+1. Open **Workers & Pages → Create → Hello World** and deploy a placeholder Worker.
+2. Name it exactly `private-luau-vault-gateway`.
+3. Confirm its `workers.dev` address is enabled.
 
-Restrict the token to the one Cloudflare account where possible. Do not paste the token into chat, source files, or a client loader.
+Then create an account API token with the narrowest available scope:
+
+- **Workers → Editor**, scoped to the existing `private-luau-vault-gateway` Worker. This lets Wrangler update/deploy that Worker without granting permission to create or delete other Workers.
+- **R2 → Workers R2 Storage Read** and **Workers R2 Storage Write**. The migration job needs to create/list the bucket, upload objects, and read them back for verification.
+
+The R2 permissions are account-level for the Cloudflare REST API used by this migration workflow. Do not grant Zone DNS, Workers Routes, or unrelated permissions. Do not paste the token into chat, source files, or a client loader.
+
+Cloudflare requires product-level Workers Admin to create a brand-new Worker with Wrangler. Creating the placeholder in the Dashboard first lets the CI token use the narrower per-Worker Editor role instead. See the official permission guidance linked below.
 
 ### 2. Add GitHub Actions secrets
 
