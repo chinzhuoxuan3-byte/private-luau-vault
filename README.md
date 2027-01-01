@@ -16,7 +16,7 @@ loadstring(game:HttpGet("https://ys-hub-protection-gateway-production.up.railway
 - Requests are rate-limited per client address and route. The default is 90 requests per minute per route, with a separate limit for invalid/decoy requests.
 - Responses include SHA-256 and byte-length headers. The loader verifies both values through a header-capable request API, using the executor hash API when available and a built-in Luau SHA-256 implementation otherwise.
 - The loader has a \`game:HttpGet\` fallback for executors without a request API. In that fallback, HTTP status and response headers are unavailable, so the gateway digest cannot be verified. Prefer an executor request API for integrity checking.
-- The gateway caches each upstream resource briefly, bounds payload sizes, checks declared versus actual byte lengths, rejects HTML/JSON error pages and NUL-containing bodies, uses timeouts, and returns no-store headers.
+- The gateway caches each upstream resource briefly, bounds payload sizes, checks actual decoded byte length (without assuming transport Content-Length equals decompressed text length), rejects HTML/JSON error pages and NUL-containing bodies, uses timeouts, and returns no-store headers.
 - No user credential or shared secret is embedded in the loader.
 
 ## Server-side GitHub access
