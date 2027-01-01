@@ -1,53 +1,57 @@
 # Private Luau Vault
 
-Private-repository-backed Roblox Luau delivery through the Railway Gateway.
+Roblox Luau delivery through the Railway Gateway.
 
 ## Public entry
-
-The supported public loader is:
 
 ```lua
 loadstring(game:HttpGet("https://ys-hub-protection-gateway-production.up.railway.app/v1/loader?placeId="..game.PlaceId))()
 ```
 
-Do not use a GitHub Raw URL for the loader. Once this repository is private, GitHub Raw links are not public entry points.
+Do not use GitHub Raw as the public loader URL.
 
 ## Gateway routes
 
-- `/v1/loader?placeId=<runtime PlaceId>` — returns the small bootstrap loader.
-- `/v1/guard?placeId=<runtime PlaceId>` — returns `anti_httpspy.lua`.
-- `/v1/script?placeId=<runtime PlaceId>` — returns `vault/Austerity.lua`.
-- `/healthz` — service health.
+- `/healthz`: minimal health status.
+- `/v1/loader?placeId=<runtime PlaceId>`: bootstrap loader.
+- `/v1/guard?placeId=<runtime PlaceId>`: `anti_httpspy.lua`.
+- `/v1/script?placeId=<runtime PlaceId>`: `vault/Austerity.lua`.
+- `/v1/manifest?placeId=<runtime PlaceId>`: API version, resource SHA-256 digests and sizes.
 
-The Gateway reads all three files from the private GitHub repository using a server-side fine-grained token. The token must never be placed in Luau code, a public repository, or chat.
+## Current source mode
 
-## Railway environment variables
+The current deployment supports two upstream modes:
+- Private GitHub API mode when `GITHUB_TOKEN` is configured.
+- Public Raw mode only when `ALLOW_PUBLIC_SOURCE_TEST=true`.
+
+The repository is intentionally still public for the current testing phase. Before changing it to Private, configure a fine-grained GitHub token with Contents: Read-only and verify all routes in private mode. Then set `ALLOW_PUBLIC_SOURCE_TEST=false`.
+
+## Railway variables
 
 Required:
-- `GITHUB_TOKEN`: fine-grained GitHub token with **Contents: Read-only** access to this repository.
-- `ALLOWED_PLACE_ID`: the allowed Roblox PlaceId.
+- `ALLOWED_PLACE_ID`: currently configured for the allowed experience.
+
+Private mode:
+- `GITHUB_TOKEN`: fine-grained token restricted to this repository with Contents: Read-only.
 
 Optional:
-- `GITHUB_OWNER`: defaults to `chinzhuoxuan3-byte`.
-- `GITHUB_REPO`: defaults to `private-luau-vault`.
-- `GITHUB_REF`: defaults to `main`.
-- `LOADER_PATH`: defaults to `loader.lua`.
-- `GUARD_PATH`: defaults to `anti_httpspy.lua`.
-- `SCRIPT_PATH`: defaults to `vault/Austerity.lua`.
-- `SERVICE_ENABLED`: set to `false` to disable delivery.
+- `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_REF`.
+- `LOADER_PATH`, `GUARD_PATH`, `SCRIPT_PATH`.
+- `ALLOW_PUBLIC_SOURCE_TEST`: testing fallback only; disable after private mode is verified.
+- `SERVICE_ENABLED`: set to `false` for emergency shutdown.
 
-Service routes fail closed when `GITHUB_TOKEN` is missing or GitHub cannot provide the requested file. The Gateway applies a per-IP request limit, a 15-second in-memory source cache, strict path selection, PlaceId filtering, and no-store response headers.
+## Reliability and observability
 
-## Client flow
+- Explicit route allowlist; no client-selected repository path.
+- Exact single-parameter PlaceId validation.
+- Per-route, per-observed-IP rate limits.
+- Upstream fetch timeout and file-size limits.
+- Short in-memory cache and in-flight request coalescing.
+- Request IDs, structured server-side logs and stable error classes.
+- SHA-256 and byte-size response headers.
+- Manifest endpoint for comparing deployed resource revisions.
+- No-store response headers.
 
-1. Public entry fetches `/v1/loader` from Railway.
-2. The bootstrap fetches and executes `/v1/guard`.
-3. Only when the guard returns success does it fetch and execute `/v1/script`.
+## Client and security limitations
 
-## Security limitations
-
-PlaceId supplied by a client is a filter, not proof of Roblox server identity. Client-delivered Luau can be captured or inspected by the client executing it. Separating the guard from the loader keeps the guard source out of the loader response and keeps the repository private; it does not make the guard source impossible to retrieve. Sensitive logic and secrets should remain server-side.
-
-## Repository privacy
-
-After setting the Railway `GITHUB_TOKEN` variable and verifying the Gateway can read the private files, change this repository visibility to **Private**. The token must have access to the private repository.
+The client-delivered guard and script are visible to the client environment that executes them. Gateway hosting does not make client-side source impossible to inspect. PlaceId is a filter, not cryptographic proof of Roblox server identity. Keep credentials and sensitive game logic on trusted servers. The current client guard is a heuristic and may not identify every modified runtime or capture tool.
