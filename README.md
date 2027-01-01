@@ -73,7 +73,7 @@ Do not put bucket write credentials, GitHub personal tokens, or migration secret
 
 ## Pinned execution source
 
-The final execution source now sets the shared Jnkie `SCRIPT_KEY` and downloads the configured public Jnkie script. It is pinned with SHA-256:
+The final execution source now sets the shared Jnkie `SCRIPT_KEY` and downloads the configured public Jnkie script. The gateway's SHA-256 pin covers this wrapper only; the Jnkie payload is fetched directly by each client and is not mirrored or integrity-pinned by this gateway. The Jnkie key and URL are client-visible. The wrapper is pinned with SHA-256:
 
 ```text
 1f6686a4f09ebc518c4c5120c668c6cd2782dec7af9a81c6c1f9c5aa830b3ca6
