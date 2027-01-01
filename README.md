@@ -17,7 +17,7 @@ loadstring(game:HttpGet("https://ys-hub-protection-gateway-production.up.railway
 - Responses include SHA-256 and byte-length headers. The loader verifies them through a header-capable request API, using an executor hash API when available and a built-in Luau SHA-256 implementation otherwise.
 - The `game:HttpGet` fallback cannot inspect HTTP status or response headers, so it cannot verify the gateway digest. Prefer an executor request API when available.
 - The gateway bounds payload sizes, validates content, applies timeouts, uses short caching, and returns no-store headers.
-- No user credential or shared secret is embedded in the loader.
+- No per-user credential is embedded in the loader. The shared Jnkie `SCRIPT_KEY` in the final execution wrapper is client-visible and extractable by every user; treat it as public and rotate it through Jnkie if it is revoked or abused.
 
 ## Private runtime storage
 
@@ -73,10 +73,10 @@ Do not put bucket write credentials, GitHub personal tokens, or migration secret
 
 ## Pinned execution source
 
-The final execution source is pinned with SHA-256:
+The final execution source now sets the shared Jnkie `SCRIPT_KEY` and downloads the configured public Jnkie script. It is pinned with SHA-256:
 
 ```text
-0ff9c8783ca95287b0fbec04213c23a3405e322944d5eb6807509767a2512bd5
+1f6686a4f09ebc518c4c5120c668c6cd2782dec7af9a81c6c1f9c5aa830b3ca6
 ```
 
 Keep `PINNED_SCRIPT_PIN_REQUIRED=true` and set `PINNED_SCRIPT_SHA256` to the digest above. Update the pin only when the approved final execution source changes. A missing or mismatched required pin must fail closed.
