@@ -2,56 +2,35 @@
 
 Roblox Luau delivery through the Railway Gateway.
 
-## Public entry
+## Existing loader (legacy compatibility)
 
-```lua
+~~~lua
 loadstring(game:HttpGet("https://ys-hub-protection-gateway-production.up.railway.app/v1/loader?placeId="..game.PlaceId))()
-```
+~~~
 
-Do not use GitHub Raw as the public loader URL.
+This remains the current loader until the Roblox server-side ticket script is installed and SESSION_AUTH_REQUIRED=true is enabled.
 
-## Gateway routes
+## Session-authenticated flow (prepared)
 
-- `/healthz`: minimal health status.
-- `/v1/loader?placeId=<runtime PlaceId>`: bootstrap loader.
-- `/v1/guard?placeId=<runtime PlaceId>`: `anti_httpspy.lua`.
-- `/v1/script?placeId=<runtime PlaceId>`: `vault/Austerity.lua`.
-- `/v1/manifest?placeId=<runtime PlaceId>`: API version, resource SHA-256 digests and sizes.
+- POST /v1/session/issue: accepts calls only from the Roblox game server using the secret header.
+- GET or POST /v1/session/redeem: redeems a 30-second, one-use ticket bound to PlaceId, UserId and JobId.
+- /v2/loader serves loader.session.lua.
+- /v2/guard and /v2/script require a short-lived session token.
+- Session tokens expire after 120 seconds and allow at most 8 resource requests.
 
-## Current source mode
+### Roblox installation
 
-The current deployment supports two upstream modes:
-- Private GitHub API mode when `GITHUB_TOKEN` is configured.
-- Public Raw mode only when `ALLOW_PUBLIC_SOURCE_TEST=true`.
+Copy roblox/ServerScriptService/YSVaultSession.server.lua into ServerScriptService as a normal Script. Set SERVER_SECRET in that server-only script to the Railway ROBLOX_SERVER_SECRET value. Enable HTTP Requests in the Roblox experience settings.
 
-The repository is intentionally still public for the current testing phase. Before changing it to Private, configure a fine-grained GitHub token with Contents: Read-only and verify all routes in private mode. Then set `ALLOW_PUBLIC_SOURCE_TEST=false`.
+Do not put the secret in a LocalScript, ReplicatedStorage, a ModuleScript replicated to clients, or a public repository.
 
-## Railway variables
+After installing and publishing the server script, enable SESSION_AUTH_REQUIRED=true on Railway. The existing public entry URL then returns the session-based bootstrap automatically. Until that switch is enabled, legacy V1 delivery remains active for compatibility.
 
-Required:
-- `ALLOWED_PLACE_ID`: currently configured for the allowed experience.
+## Security and operational notes
 
-Private mode:
-- `GITHUB_TOKEN`: fine-grained token restricted to this repository with Contents: Read-only.
-
-Optional:
-- `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_REF`.
-- `LOADER_PATH`, `GUARD_PATH`, `SCRIPT_PATH`.
-- `ALLOW_PUBLIC_SOURCE_TEST`: testing fallback only; disable after private mode is verified.
-- `SERVICE_ENABLED`: set to `false` for emergency shutdown.
-
-## Reliability and observability
-
-- Explicit route allowlist; no client-selected repository path.
-- Exact single-parameter PlaceId validation.
-- Per-route, per-observed-IP rate limits.
-- Upstream fetch timeout and file-size limits.
-- Short in-memory cache and in-flight request coalescing.
-- Request IDs, structured server-side logs and stable error classes.
-- SHA-256 and byte-size response headers.
-- Manifest endpoint for comparing deployed resource revisions.
-- No-store response headers.
-
-## Client and security limitations
-
-The client-delivered guard and script are visible to the client environment that executes them. Gateway hosting does not make client-side source impossible to inspect. PlaceId is a filter, not cryptographic proof of Roblox server identity. Keep credentials and sensitive game logic on trusted servers. The current client guard is a heuristic and may not identify every modified runtime or capture tool.
+- The server secret is stored only as a Railway variable and in the Roblox ServerScriptService script. Never commit it.
+- Tickets are one-use and expire after 30 seconds; sessions expire after 120 seconds and are limited to 8 requests.
+- Session state currently uses Gateway process memory. A restart invalidates outstanding tickets and sessions; use a shared atomic store before scaling horizontally.
+- PlaceId remains a routing check, not server identity by itself. The authenticated issue endpoint depends on a secret held server-side.
+- Client-delivered Luau is still visible to the client environment executing it. Session auth proves a current game-server-issued session; it does not prevent an authorized client from inspecting downloaded code.
+- Keep sensitive game logic and credentials server-side.
