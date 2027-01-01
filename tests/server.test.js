@@ -9,7 +9,7 @@ const sources = new Map([
   ["/chinzhuoxuan3-byte/private-luau-vault/main/vault/Austerity.lua", "return 'payload'"],
 ]);
 
-async function withServer(run, overrides = {}) {
+async function withServer(run, overrides = {}, options = {}) {
   const fetchImpl = async input => {
     const url = new URL(String(input));
     assert.equal(url.hostname, "raw.githubusercontent.com");
@@ -29,6 +29,7 @@ async function withServer(run, overrides = {}) {
       ...overrides,
     },
     fetchImpl,
+    ...options,
   });
 
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -134,15 +135,46 @@ test("GitHub token uses the authenticated contents API and never falls back to r
   }
 });
 
-test("unknown routes and non-GET requests do not return source", async () => {
+test("unknown routes, .get probes and non-GET requests only receive the ASCII decoy", async () => {
   await withServer(async base => {
     const unknown = await fetch(base + "/v1/private.lua");
     assert.equal(unknown.status, 404);
     assert.equal(unknown.headers.get("x-resource-sha256"), null);
+    assert.match(await unknown.text(), /^⠀⠀⠀⠀⠀⢀⣤⠖⠒/);
+
+    const getProbe = await fetch(base + "/v1/.GET?placeId=" + PLACE_ID);
+    assert.equal(getProbe.status, 404);
+    assert.equal(getProbe.headers.get("x-gateway-result"), "decoy");
+    assert.ok(getProbe.headers.get("x-request-id"));
+    assert.match(await getProbe.text(), /^⠀⠀⠀⠀⠀⢀⣤⠖⠒/);
 
     const post = await fetch(base + "/v1/script?placeId=" + PLACE_ID, { method: "POST" });
     assert.equal(post.status, 404);
+    assert.match(await post.text(), /^⠀⠀⠀⠀⠀⢀⣤⠖⠒/);
   });
+});
+
+test("decoy audit records contain a safe event reference but no raw client address or user agent", async () => {
+  const warnings = [];
+  await withServer(async base => {
+    const response = await fetch(base + "/v1/.get?placeId=" + PLACE_ID, {
+      headers: {
+        "x-forwarded-for": "198.51.100.25",
+        "user-agent": "Delta Executor/1.0",
+      },
+    });
+    assert.match(await response.text(), /^⠀⠀⠀⠀⠀⢀⣤⠖⠒/);
+    assert.equal(response.headers.get("x-gateway-result"), "decoy");
+    assert.equal(warnings.length, 1);
+    const record = JSON.parse(warnings[0]);
+    assert.equal(record.event, "decoy_request");
+    assert.equal(record.reason, "get_probe");
+    assert.equal(record.userAgentClass, "executor_like");
+    assert.equal(record.placeIdMatches, true);
+    assert.equal(record.eventId, response.headers.get("x-request-id"));
+    assert.equal(JSON.stringify(record).includes("198.51.100.25"), false);
+    assert.equal(JSON.stringify(record).includes("Delta Executor"), false);
+  }, {}, { logger: { warn: value => warnings.push(value), log() {}, error() {} } });
 });
 
 test("disabled service rejects all protected routes", async () => {
