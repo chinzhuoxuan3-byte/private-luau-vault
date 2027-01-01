@@ -57,7 +57,7 @@ test("health endpoint reports gateway version", async () => {
     const body = await response.json();
     assert.equal(response.status, 200);
     assert.equal(body.ok, true);
-    assert.equal(body.version, "4.3.0");
+    assert.equal(body.version, "4.4.0");
   } finally {
     await app.close();
   }
@@ -97,9 +97,25 @@ test("wrong PlaceId, extra parameters and unknown GET paths return Troll Face", 
     for (const url of urls) {
       const response = await fetch(url);
       assert.equal(response.status, 200);
-      assert.ok(response.headers.get("content-type").includes("image/svg+xml"));
-      assert.match(await response.text(), /aria-label="Troll face"/);
+      assert.ok(response.headers.get("content-type").includes("text/plain"));
+      assert.match(await response.text(), /⢀⣤⠖⠒/);
     }
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("resource over-rate returns the configured ASCII decoy", async () => {
+  const app = await startServer();
+  try {
+    let last;
+    for (let i = 0; i < 91; i++) {
+      last = await fetch(app.base + "/v1/loader?placeId=" + PLACE_ID);
+    }
+    assert.equal(last.status, 200);
+    assert.ok(last.headers.get("content-type").includes("text/plain"));
+    assert.match(await last.text(), /⢀⣤⠖⠒/);
   } finally {
     await app.close();
   }
