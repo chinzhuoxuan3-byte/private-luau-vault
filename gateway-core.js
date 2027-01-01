@@ -218,13 +218,13 @@ export function createGateway(options = {}) {
 
       const body = await result.text();
       const bytes = new TextEncoder().encode(body).length;
-      const inspected = body.replace(/^\\uFEFF/, "").trimStart();
+      const inspected = body.replace(/^\uFEFF/, "").trimStart();
 
       if (
         !body.trim() ||
         bytes > LIMITS[file] ||
-        body.includes("\\0") ||
-        /^(?:<!doctype\\s+html\\b|<html\\b|<head\\b|404:\\s*not found\\b)/i.test(inspected) ||
+        body.includes("\0") ||
+        /^(?:<!doctype\s+html\b|<html\b|<head\b|404:\s*not found\b)/i.test(inspected) ||
         (declaredLength !== null && declaredLength !== bytes)
       ) {
         logger.error(JSON.stringify({ event: "invalid_upstream_body", resource: file, bytes }));
