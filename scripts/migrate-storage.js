@@ -78,7 +78,7 @@ async function verifyExisting(client, bucket, activePinnedScriptSha256) {
       const entry = manifest.files.find(value => value.key === item.key);
       if (!entry || !Number.isSafeInteger(entry.bytes) ||
           !/^[a-f0-9]{64}$/.test(String(entry.sha256 || ""))) return false;
-      if (item.key === "runtime/Austerity.lua" && pinnedScriptSha256 &&
+      if (item.key === "runtime/Austerity.lua" && activePinnedScriptSha256 &&
           entry.sha256 !== activePinnedScriptSha256) return false;
 
       const stored = await readObject(client, bucket, item.key, item.maxBytes);
