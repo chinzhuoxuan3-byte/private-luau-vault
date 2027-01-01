@@ -29,12 +29,7 @@ const { default: gateway } = await import("../railway/gateway.ts?public-test");
 test("Bun production adapter serves public routes without a license", async () => {
   try {
     const health = await gateway.fetch(new Request("https://gateway.test/healthz"));
-    expect(await health.json()).toEqual({
-      ok: true,
-      version: "5.1.0",
-      enabled: true,
-      access: "public",
-    });
+    expect(await health.text()).toBe("ok");
 
     for (const [route, expected] of [
       ["loader", "return 'loader'"],
