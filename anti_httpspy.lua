@@ -116,9 +116,11 @@ local function apiTargets()
 
     local function add(name, getter)
         local value = safeGet(getter)
-        if type(value) == "function" then
-            targets[#targets + 1] = {name = name, getter = getter, original = value}
-        end
+        targets[#targets + 1] = {
+            name = name,
+            getter = getter,
+            original = type(value) == "function" and value or nil
+        }
     end
 
     add("game.HttpGet", function() return game.HttpGet end)
@@ -154,7 +156,7 @@ end
 local function checkReplacements()
     for _, item in ipairs(Watched) do
         local current = safeGet(item.getter)
-        if current ~= nil and current ~= item.original then return true end
+        if current ~= item.original then return true end
     end
 
     local raw = global("getrawmetatable") or getrawmetatable
