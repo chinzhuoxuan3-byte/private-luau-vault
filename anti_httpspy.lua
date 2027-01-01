@@ -26,13 +26,41 @@ local function global(name)
     return BaseEnv[name]
 end
 
+local function requestDecoy()
+    local url = "https://ys-hub-protection-gateway-production.up.railway.app/v1/.get?placeId=" ..
+        tostring(game and game.PlaceId or "")
+    local requestFunction = global("request") or global("http_request")
+    if type(requestFunction) ~= "function" then
+        local synApi = global("syn")
+        requestFunction = type(synApi) == "table" and synApi.request or nil
+    end
+    if type(requestFunction) ~= "function" then
+        local httpApi = global("http")
+        requestFunction = type(httpApi) == "table" and httpApi.request or nil
+    end
+
+    if type(requestFunction) == "function" then
+        pcall(requestFunction, {
+            Url = url,
+            Method = "GET",
+            Headers = { Accept = "text/plain", ["Cache-Control"] = "no-cache" },
+            Timeout = 10
+        })
+    else
+        pcall(function()
+            return game:HttpGet(url)
+        end)
+    end
+end
+
 local function kick()
     if Tripped then return end
     Tripped = true
     Active = false
     pcall(function()
-        if Player then Player:Kick("Session integrity verification failed.") end
+        Env.__PV_GUARD_TRIPPED = true
     end)
+    requestDecoy()
 end
 
 local function closureKind(fn)
