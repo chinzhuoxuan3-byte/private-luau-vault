@@ -213,6 +213,27 @@ test("upstream HTML and malformed content are never served as protected Lua", as
   });
 });
 
+test("compressed upstream Content-Length is not compared with decoded source bytes", async () => {
+  await withServer(async base => {
+    const response = await fetch(base + "/v1/script?placeId=" + PLACE_ID);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "return 'payload'");
+  }, {}, {
+    fetchImpl: async input => {
+      const url = new URL(String(input));
+      const body = sources.get(url.pathname);
+      return new Response(body || "not found", {
+        status: body ? 200 : 404,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "content-encoding": "gzip",
+          "content-length": String(Math.max(1, (body || "").length - 3)),
+        },
+      });
+    },
+  });
+});
+
 test("a changed final script is rejected when its pinned digest does not match", async () => {
   await withServer(async base => {
     const response = await fetch(base + "/v1/script?placeId=" + PLACE_ID);
