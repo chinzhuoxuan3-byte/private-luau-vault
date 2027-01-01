@@ -1,4 +1,4 @@
-const VERSION = "5.2.0";
+const VERSION = "5.3.0";
 const DEFAULT_PLACE_ID = "138857780930989";
 const WINDOW_MS = 60_000;
 const DEFAULT_RATE_LIMIT = 90;
