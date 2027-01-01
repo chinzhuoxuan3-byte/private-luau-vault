@@ -1,4 +1,4 @@
-# Private Luau Vault — Public Access V5.4
+# Private Luau Vault — Public Access V5.5
 
 Client-only delivery gateway for a free/public Roblox script. End users do **not** need a license key, account, or per-user authorization.
 
@@ -13,7 +13,7 @@ loadstring(game:HttpGet("https://ys-hub-protection-gateway-production.up.railway
 - All users can use the script; there is no per-person key.
 - \`/v1/loader\`, \`/v1/guard\`, and \`/v1/script\` all require the configured \`placeId\` query parameter.
 - PlaceId is a compatibility gate, not authentication. A determined user can copy the ID and call the public endpoints directly.
-- Requests are rate-limited per client address and route. The default is 90 requests per minute per route, with a separate limit for invalid/decoy requests.
+- Requests are rate-limited per Railway `X-Real-IP` address. The default is 90 requests per minute for bootstrap/guard routes and 45 per minute for the final script route (`SCRIPT_RATE_LIMIT`); invalid/decoy requests use a separate limit. Caller-supplied `CF-Connecting-IP` and `X-Forwarded-For` are not used as limiter identities.
 - Responses include SHA-256 and byte-length headers. The loader verifies both values through a header-capable request API, using the executor hash API when available and a built-in Luau SHA-256 implementation otherwise.
 - The loader has a \`game:HttpGet\` fallback for executors without a request API. In that fallback, HTTP status and response headers are unavailable, so the gateway digest cannot be verified. Prefer an executor request API for integrity checking.
 - The gateway caches each upstream resource briefly, bounds payload sizes, checks actual decoded byte length (without assuming transport Content-Length equals decompressed text length), rejects HTML/JSON error pages and NUL-containing bodies, uses timeouts, and returns no-store headers.
@@ -43,6 +43,7 @@ GITHUB_REF=main
 GITHUB_TOKEN=
 GITHUB_REQUIRE_TOKEN=false
 ROUTE_RATE_LIMIT=90
+SCRIPT_RATE_LIMIT=45
 PINNED_SCRIPT_PIN_REQUIRED=true
 PINNED_SCRIPT_SHA256=0ff9c8783ca95287b0fbec04213c23a3405e322944d5eb6807509767a2512bd5
 \`\`\`
