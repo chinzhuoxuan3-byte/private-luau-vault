@@ -26,6 +26,8 @@ async function withServer(run, overrides = {}, options = {}) {
       GITHUB_REQUIRE_TOKEN: "false",
       ALLOWED_PLACE_ID: PLACE_ID,
       SERVICE_ENABLED: "true",
+      PINNED_SCRIPT_PIN_REQUIRED: "true",
+      PINNED_SCRIPT_SHA256: "36077cf0f296cedf11dba8ffc097e8c4fe7e64f18524f232893209dab0084baa",
       ...overrides,
     },
     fetchImpl,
@@ -111,6 +113,8 @@ test("GitHub token uses the authenticated contents API and never falls back to r
       GITHUB_TOKEN: "server-only-token",
       ALLOWED_PLACE_ID: PLACE_ID,
       SERVICE_ENABLED: "true",
+      PINNED_SCRIPT_PIN_REQUIRED: "true",
+      PINNED_SCRIPT_SHA256: "c124d2eeba2198a1caca0a7be54fde64591ebb7268fe79556d6e462c7eb774e8",
     },
     fetchImpl: async (input, init) => {
       const url = new URL(String(input));
@@ -206,6 +210,16 @@ test("upstream HTML and malformed content are never served as protected Lua", as
   }, {}, {
     fetchImpl: async () => payloads.shift(),
     logger: { error() {}, warn() {}, log() {} },
+  });
+});
+
+test("a changed final script is rejected when its pinned digest does not match", async () => {
+  await withServer(async base => {
+    const response = await fetch(base + "/v1/script?placeId=" + PLACE_ID);
+    assert.equal(response.status, 502);
+    assert.equal(await response.text(), "Protected resource unavailable.");
+  }, {
+    PINNED_SCRIPT_SHA256: "0000000000000000000000000000000000000000000000000000000000000000",
   });
 });
 
