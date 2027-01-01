@@ -68,7 +68,7 @@ async function fetchSource(owner, repo, ref, path) {
   return bytes;
 }
 
-async function verifyExisting(client, bucket, pinnedScriptSha256) {
+async function verifyExisting(client, bucket, activePinnedScriptSha256) {
   try {
     const raw = await readObject(client, bucket, MANIFEST_KEY, MAX_MANIFEST_BYTES);
     const manifest = JSON.parse(raw.toString("utf8"));
@@ -109,6 +109,7 @@ async function migrate() {
   if (pinRequired && !/^[a-f0-9]{64}$/.test(pinnedScriptSha256)) {
     throw new Error("script_pin_missing_or_invalid");
   }
+  const activePinnedScriptSha256 = pinRequired ? pinnedScriptSha256 : "";
   const virtualHosted = String(env.MIGRATION_S3_VIRTUAL_HOSTED_STYLE || "true") === "true";
 
   const client = new S3Client({
@@ -138,7 +139,7 @@ async function migrate() {
         sha256: sha256(body),
       };
 
-      if (item.key === "runtime/Austerity.lua" && entry.sha256 !== pinnedScriptSha256) {
+      if (item.key === "runtime/Austerity.lua" && activePinnedScriptSha256 && entry.sha256 !== activePinnedScriptSha256) {
         throw new Error("script_pin_mismatch");
       }
 
