@@ -16,6 +16,8 @@ Bun.env.GITHUB_TOKEN = "";
 Bun.env.GITHUB_REQUIRE_TOKEN = "false";
 Bun.env.ALLOWED_PLACE_ID = PLACE_ID;
 Bun.env.SERVICE_ENABLED = "true";
+Bun.env.PINNED_SCRIPT_PIN_REQUIRED = "true";
+Bun.env.PINNED_SCRIPT_SHA256 = "36077cf0f296cedf11dba8ffc097e8c4fe7e64f18524f232893209dab0084baa";
 
 globalThis.fetch = async input => {
   const url = new URL(String(input));
