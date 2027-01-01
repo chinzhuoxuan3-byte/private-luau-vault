@@ -140,13 +140,16 @@ test("unknown routes, .get probes and non-GET requests only receive the ASCII de
     const unknown = await fetch(base + "/v1/private.lua");
     assert.equal(unknown.status, 404);
     assert.equal(unknown.headers.get("x-resource-sha256"), null);
-    assert.match(await unknown.text(), /^⠀⠀⠀⠀⠀⢀⣤⠖⠒/);
+    const unknownBody = await unknown.text();
+    assert.match(unknownBody, /^⠀⠀⠀⠀⠀⢀⣤⠖⠒/);
+    assert.equal(unknownBody.split("\n").length, 13);
 
     const getProbe = await fetch(base + "/v1/.GET?placeId=" + PLACE_ID);
     assert.equal(getProbe.status, 404);
     assert.equal(getProbe.headers.get("x-gateway-result"), "decoy");
     assert.ok(getProbe.headers.get("x-request-id"));
-    assert.match(await getProbe.text(), /^⠀⠀⠀⠀⠀⢀⣤⠖⠒/);
+    const probeBody = await getProbe.text();
+    assert.equal(probeBody, unknownBody);
 
     const post = await fetch(base + "/v1/script?placeId=" + PLACE_ID, { method: "POST" });
     assert.equal(post.status, 404);
