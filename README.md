@@ -1,4 +1,4 @@
-# Private Luau Vault — Public Access V5.3
+# Private Luau Vault — Public Access V5.4
 
 Client-only delivery gateway for a free/public Roblox script. End users do **not** need a license key, account, or per-user authorization.
 
@@ -43,6 +43,8 @@ GITHUB_REF=main
 GITHUB_TOKEN=
 GITHUB_REQUIRE_TOKEN=false
 ROUTE_RATE_LIMIT=90
+PINNED_SCRIPT_PIN_REQUIRED=true
+PINNED_SCRIPT_SHA256=0ff9c8783ca95287b0fbec04213c23a3405e322944d5eb6807509767a2512bd5
 \`\`\`
 
 For a private repository, set \`GITHUB_TOKEN\` and \`GITHUB_REQUIRE_TOKEN=true\`.
@@ -59,3 +61,5 @@ IP-based limits are best-effort. Shared networks can place many users behind one
 npm test
 bun test ./tests/bun-gateway.bun.ts
 \`\`\`
+The gateway pins `vault/Austerity.lua` by SHA-256. Keep `PINNED_SCRIPT_PIN_REQUIRED=true` and update `PINNED_SCRIPT_SHA256` whenever the final execution source changes. If the hash is absent or mismatched, the gateway fails closed with HTTP 502 instead of serving an unverified script.
+
