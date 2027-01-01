@@ -6,7 +6,7 @@ local function stop(message)
     return nil
 end
 
-if tostring(game.PlaceId) ~= PLACE_ID then
+if not game or tostring(game.PlaceId) ~= PLACE_ID then
     return stop("This loader is not enabled for this PlaceId.")
 end
 
@@ -30,67 +30,87 @@ if type(requestFunction) ~= "function" and type(env.http) == "table" then
 end
 if type(requestFunction) ~= "function" then requestFunction = request end
 if type(requestFunction) ~= "function" then requestFunction = http_request end
-if type(requestFunction) ~= "function" then
-    return stop("A header-capable request/http_request API is required.")
-end
-
-local licenseKey = env.VAULT_LICENSE_KEY or env.PRIVATE_LUAU_VAULT_KEY
-if type(licenseKey) ~= "string" or licenseKey == "" then
-    local read = env.readfile or readfile
-    if type(read) == "function" then
-        local ok, value = pcall(read, "PrivateLuauVault/license.key")
-        if ok and type(value) == "string" then licenseKey = value:gsub("%s+", "") end
-    end
-end
-if type(licenseKey) ~= "string" or #licenseKey ~= 64 or licenseKey:match("[^%x]") then
-    return stop("Set getgenv().VAULT_LICENSE_KEY to your 64-character license key.")
-end
-
-local cryptApi = env.crypt or (type(env.syn) == "table" and env.syn.crypt)
-local hashFunction = type(cryptApi) == "table" and cryptApi.hash
-if type(hashFunction) ~= "function" then
-    return stop("This executor must support crypt.hash SHA-256 verification.")
-end
-
-local function header(headers, name)
-    if type(headers) ~= "table" then return nil end
-    for key, value in pairs(headers) do
-        if string.lower(tostring(key)) == string.lower(name) then return tostring(value) end
-    end
-end
 
 local function waitRetry()
     if task and type(task.wait) == "function" then task.wait(0.5) end
 end
 
+local function getHeader(headers, name)
+    if type(headers) ~= "table" then return nil end
+    for key, value in pairs(headers) do
+        if string.lower(tostring(key)) == string.lower(name) then
+            return tostring(value)
+        end
+    end
+end
+
 local function fetch(route)
+    local url = GATEWAY .. route .. "?placeId=" .. PLACE_ID
+    local lastError = "Gateway request failed."
+
     for attempt = 1, 2 do
-        local ok, response = pcall(requestFunction, {
-            Url = GATEWAY .. route,
-            Method = "GET",
-            Headers = { Authorization = "Bearer " .. licenseKey, Accept = "text/plain", ["Cache-Control"] = "no-cache" },
-            Timeout = 20,
-        })
-        if ok and type(response) == "table" then
-            local status = tonumber(response.StatusCode or response.Status or response.status_code or response.status)
-            local body = response.Body or response.body
-            local headers = response.Headers or response.headers
-            if status == 200 and type(body) == "string" and #body > 0 then
-                local bytes = tonumber(header(headers, "X-Resource-Bytes"))
-                local expected = header(headers, "X-Resource-SHA256")
-                local hashOk, digest = pcall(hashFunction, body, "sha256")
-                if bytes == #body and hashOk and type(digest) == "string" and string.lower(digest) == string.lower(tostring(expected or "")) then
-                    return body
+        local body
+        local headers
+
+        if type(requestFunction) == "function" then
+            local ok, result = pcall(requestFunction, {
+                Url = url,
+                Method = "GET",
+                Headers = {
+                    Accept = "text/plain",
+                    ["Cache-Control"] = "no-cache"
+                },
+                Timeout = 20
+            })
+
+            if ok and type(result) == "table" then
+                local status = tonumber(result.StatusCode or result.Status or result.status_code or result.status)
+                body = result.Body or result.body
+                headers = result.Headers or result.headers
+
+                if status == 429 then
+                    return nil, "Gateway rate limit reached. Retry later."
                 end
-                return nil, "Gateway integrity verification failed."
+                if status and status ~= 200 then
+                    lastError = "Gateway returned HTTP " .. tostring(status) .. "."
+                    body = nil
+                end
+            else
+                lastError = "Executor HTTP request failed."
             end
-            if status and status >= 400 and status < 500 then
-                return nil, "License rejected or access denied (HTTP " .. tostring(status) .. ")."
+        else
+            local ok, result = pcall(function()
+                return game:HttpGet(url)
+            end)
+            if ok and type(result) == "string" then
+                body = result
+            else
+                lastError = "HttpGet request failed."
             end
         end
+
+        if type(body) == "string" and #body > 0 then
+            local expected = getHeader(headers, "X-Resource-SHA256")
+            local expectedBytes = tonumber(getHeader(headers, "X-Resource-Bytes"))
+            local cryptApi = env.crypt or (type(env.syn) == "table" and env.syn.crypt)
+            local hashFunction = type(cryptApi) == "table" and cryptApi.hash
+
+            if expected and expectedBytes and type(hashFunction) == "function" then
+                local hashOk, digest = pcall(hashFunction, body, "sha256")
+                if not hashOk or type(digest) ~= "string" or
+                    expectedBytes ~= #body or
+                    string.lower(digest) ~= string.lower(expected) then
+                    return nil, "Gateway integrity verification failed."
+                end
+            end
+
+            return body
+        end
+
         if attempt == 1 then waitRetry() end
     end
-    return nil, "Gateway request failed."
+
+    return nil, lastError
 end
 
 local function compile(source)
@@ -100,15 +120,22 @@ end
 
 local guardSource, guardError = fetch("guard")
 if not guardSource then return stop(guardError or "Environment guard download failed.") end
+
 local guardChunk = compile(guardSource)
 if not guardChunk then return stop("Environment guard compilation failed.") end
+
 local guardOk, guardResult = pcall(guardChunk)
-if not guardOk or guardResult ~= true then return stop("Environment verification failed.") end
+if not guardOk or guardResult ~= true then
+    return stop("Environment verification failed.")
+end
 
 local source, sourceError = fetch("script")
 if not source then return stop(sourceError or "Protected source download failed.") end
+
 local chunk = compile(source)
 if not chunk then return stop("Protected source compilation failed.") end
+
 local ok, result = pcall(chunk)
 if not ok then return stop("Protected source runtime error: " .. tostring(result)) end
+
 return result
