@@ -1,4 +1,4 @@
-# Private Luau Vault — Public Access V5.1
+# Private Luau Vault — Public Access V5.3
 
 Client-only delivery gateway for a free/public Roblox script. End users do **not** need a license key, account, or per-user authorization.
 
@@ -14,9 +14,9 @@ loadstring(game:HttpGet("https://ys-hub-protection-gateway-production.up.railway
 - \`/v1/loader\`, \`/v1/guard\`, and \`/v1/script\` all require the configured \`placeId\` query parameter.
 - PlaceId is a compatibility gate, not authentication. A determined user can copy the ID and call the public endpoints directly.
 - Requests are rate-limited per client address and route. The default is 90 requests per minute per route, with a separate limit for invalid/decoy requests.
-- Responses include SHA-256 and byte-length headers. The loader verifies them when the executor exposes a header-capable request API and SHA-256 hashing.
-- The loader has a \`game:HttpGet\` fallback for executors without a request API. In that fallback, response headers cannot be verified.
-- The gateway caches each upstream resource briefly, bounds payload sizes, uses timeouts, and returns no-store headers.
+- Responses include SHA-256 and byte-length headers. The loader verifies both values through a header-capable request API, using the executor hash API when available and a built-in Luau SHA-256 implementation otherwise.
+- The loader has a \`game:HttpGet\` fallback for executors without a request API. In that fallback, HTTP status and response headers are unavailable, so the gateway digest cannot be verified. Prefer an executor request API for integrity checking.
+- The gateway caches each upstream resource briefly, bounds payload sizes, checks declared versus actual byte lengths, rejects HTML/JSON error pages and NUL-containing bodies, uses timeouts, and returns no-store headers.
 - No user credential or shared secret is embedded in the loader.
 
 ## Server-side GitHub access
