@@ -1,4 +1,4 @@
-const VERSION = "4.2.0";
+const VERSION = "4.3.0";
 const WINDOW_MS = 60_000;
 const RATE_LIMIT = 90;
 const CACHE_TTL_MS = 8_000;
@@ -12,6 +12,20 @@ const ROUTES = {
   "/v1/guard": "anti_httpspy.lua",
   "/v1/script": "vault/Austerity.lua",
 };
+const TROLL_FACE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" role="img" aria-label="Troll face">
+<rect width="320" height="320" fill="#f7f4e9"/>
+<path d="M160 22C76 22 28 81 28 160c0 78 56 136 132 136s132-58 132-136C292 81 244 22 160 22Z" fill="#eee8d5" stroke="#171717" stroke-width="9" stroke-linejoin="round"/>
+<path d="M53 105Q82 69 126 95M194 95Q239 68 269 105" fill="none" stroke="#171717" stroke-width="13" stroke-linecap="round"/>
+<ellipse cx="99" cy="119" rx="25" ry="17" fill="#fff" stroke="#171717" stroke-width="7"/>
+<ellipse cx="222" cy="119" rx="25" ry="17" fill="#fff" stroke="#171717" stroke-width="7"/>
+<ellipse cx="105" cy="121" rx="8" ry="12" fill="#171717"/>
+<ellipse cx="216" cy="121" rx="8" ry="12" fill="#171717"/>
+<path d="M150 132q-15 20 1 28" fill="none" stroke="#171717" stroke-width="7" stroke-linecap="round"/>
+<path d="M42 169Q156 111 278 168Q255 267 158 268Q70 263 42 169Z" fill="#171717" stroke="#171717" stroke-width="7" stroke-linejoin="round"/>
+<path d="M56 170Q157 133 264 169L255 190Q158 176 64 194Z" fill="#fff" stroke="#171717" stroke-width="4" stroke-linejoin="round"/>
+<path d="M75 188l4 25m30-31 1 34m36-36v37m37-37-2 36m36-38-5 33m32-42-8 25" stroke="#171717" stroke-width="4" stroke-linecap="round"/>
+<path d="M73 216Q158 245 248 211" fill="none" stroke="#eee8d5" stroke-width="8" stroke-linecap="round"/>
+</svg>`;
 const OWNER = Bun.env.GITHUB_OWNER || "chinzhuoxuan3-byte";
 const REPO = Bun.env.GITHUB_REPO || "private-luau-vault";
 const REF = Bun.env.GITHUB_REF || "main";
@@ -145,12 +159,15 @@ export default {
     }
 
     if (!ENABLED || req.method !== "GET") return reply(404, "Not Found", id);
+    const trollFace = () => reply(200, TROLL_FACE_SVG, id, {
+      "Content-Type": "image/svg+xml; charset=utf-8",
+    });
     const file = ROUTES[url.pathname];
-    if (!file || !PLACE_ID) return reply(404, "Not Found", id);
+    if (!file || !PLACE_ID) return trollFace();
 
     const params = [...url.searchParams.entries()];
     if (params.length !== 1 || params[0][0] !== "placeId" || params[0][1] !== PLACE_ID) {
-      return reply(404, "Not Found", id);
+      return trollFace();
     }
     if (isLimited(req, url.pathname)) {
       return reply(429, "Rate limit exceeded.", id, { "Retry-After": "60", "X-Gateway-Error": "rate_limited" });
