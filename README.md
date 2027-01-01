@@ -1,4 +1,4 @@
-# Private Luau Vault — Public Access V5.5
+# Private Luau Vault — Public Access V5.6
 
 Client-only delivery gateway for a free/public Roblox script. End users do **not** need a license key, account, or per-user authorization.
 
@@ -44,6 +44,12 @@ GITHUB_TOKEN=
 GITHUB_REQUIRE_TOKEN=false
 ROUTE_RATE_LIMIT=90
 SCRIPT_RATE_LIMIT=45
+PRIVATE_STORAGE_REQUIRED=true
+S3_ENDPOINT=${{vault-files.ENDPOINT}}
+S3_BUCKET=${{vault-files.BUCKET}}
+S3_REGION=${{vault-files.REGION}}
+S3_ACCESS_KEY_ID=${{vault-files.READ_ONLY_ACCESS_KEY_ID}}
+S3_SECRET_ACCESS_KEY=${{vault-files.READ_ONLY_SECRET_ACCESS_KEY}}
 PINNED_SCRIPT_PIN_REQUIRED=true
 PINNED_SCRIPT_SHA256=0ff9c8783ca95287b0fbec04213c23a3405e322944d5eb6807509767a2512bd5
 \`\`\`
