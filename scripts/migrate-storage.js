@@ -68,7 +68,7 @@ async function fetchSource(owner, repo, ref, path) {
   return bytes;
 }
 
-async function verifyExisting(client, bucket) {
+async function verifyExisting(client, bucket, pinnedScriptSha256) {
   try {
     const raw = await readObject(client, bucket, MANIFEST_KEY, MAX_MANIFEST_BYTES);
     const manifest = JSON.parse(raw.toString("utf8"));
@@ -78,6 +78,8 @@ async function verifyExisting(client, bucket) {
       const entry = manifest.files.find(value => value.key === item.key);
       if (!entry || !Number.isSafeInteger(entry.bytes) ||
           !/^[a-f0-9]{64}$/.test(String(entry.sha256 || ""))) return false;
+      if (item.key === "runtime/Austerity.lua" && pinnedScriptSha256 &&
+          entry.sha256 !== pinnedScriptSha256) return false;
 
       const stored = await readObject(client, bucket, item.key, item.maxBytes);
       if (stored.length !== entry.bytes || sha256(stored) !== entry.sha256) return false;
@@ -102,6 +104,11 @@ async function migrate() {
   const owner = String(env.GITHUB_OWNER || "chinzhuoxuan3-byte");
   const repo = String(env.GITHUB_REPO || "private-luau-vault");
   const ref = String(env.GITHUB_REF || "main");
+  const pinRequired = String(env.PINNED_SCRIPT_PIN_REQUIRED || "true").toLowerCase() !== "false";
+  const pinnedScriptSha256 = String(env.PINNED_SCRIPT_SHA256 || "").trim().toLowerCase();
+  if (pinRequired && !/^[a-f0-9]{64}$/.test(pinnedScriptSha256)) {
+    throw new Error("script_pin_missing_or_invalid");
+  }
   const virtualHosted = String(env.MIGRATION_S3_VIRTUAL_HOSTED_STYLE || "true") === "true";
 
   const client = new S3Client({
@@ -113,12 +120,14 @@ async function migrate() {
   });
 
   try {
-    if (await verifyExisting(client, bucket)) {
+    if (await verifyExisting(client, bucket, pinnedScriptSha256)) {
       console.info(JSON.stringify({ event: "storage_migration_verified_existing", bucket }));
       return;
     }
 
+    const preparedFiles = [];
     const manifestFiles = [];
+
     for (const item of SOURCE_FILES) {
       const raw = await fetchSource(owner, repo, ref, item.path);
       const text = asUtf8(raw, item.path.replace(/[^a-z0-9]+/gi, "_"), item.maxBytes);
@@ -129,6 +138,15 @@ async function migrate() {
         sha256: sha256(body),
       };
 
+      if (item.key === "runtime/Austerity.lua" && entry.sha256 !== pinnedScriptSha256) {
+        throw new Error("script_pin_mismatch");
+      }
+
+      preparedFiles.push({ item, body, entry });
+    }
+
+    for (const prepared of preparedFiles) {
+      const { item, body, entry } = prepared;
       await client.send(new PutObjectCommand({
         Bucket: bucket,
         Key: item.key,
@@ -193,7 +211,7 @@ async function migrate() {
 
 const server = createServer((request, response) => {
   if (request.method === "GET" && request.url === "/healthz") {
-    const status = ready ? 200 : failureCode ? 503 : 503;
+    const status = ready ? 200 : 503;
     response.writeHead(status, {
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "no-store",
