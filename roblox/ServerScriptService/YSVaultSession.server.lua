@@ -4,14 +4,20 @@ local HttpService = game:GetService("HttpService")
 
 local GATEWAY_URL = "https://ys-hub-protection-gateway-production.up.railway.app/v1/session/issue"
 local EXPECTED_PLACE_ID = 138857780930989
-local SERVER_SECRET = "PASTE_RAILWAY_SERVER_SECRET_HERE"
+local SERVER_SECRET = script:GetAttribute("SERVER_SECRET")
 local REQUEST_COOLDOWN = 8
+
+if type(SERVER_SECRET) ~= "string" or #SERVER_SECRET < 32 then
+    warn("[YSVault] Missing or invalid SERVER_SECRET script attribute.")
+    return
+end
 
 local remote = ReplicatedStorage:FindFirstChild("YSVaultSession")
 if remote and not remote:IsA("RemoteFunction") then
     remote:Destroy()
     remote = nil
 end
+
 if not remote then
     remote = Instance.new("RemoteFunction")
     remote.Name = "YSVaultSession"
@@ -24,6 +30,7 @@ remote.OnServerInvoke = function(player)
     if game.PlaceId ~= EXPECTED_PLACE_ID or game.JobId == "" then
         return nil
     end
+
     if not player or player.Parent ~= Players then
         return nil
     end
@@ -33,6 +40,7 @@ remote.OnServerInvoke = function(player)
     if now - previous < REQUEST_COOLDOWN then
         return nil
     end
+
     lastRequest[player.UserId] = now
 
     local requestBody = HttpService:JSONEncode({
@@ -61,7 +69,11 @@ remote.OnServerInvoke = function(player)
     local decodedOk, decoded = pcall(function()
         return HttpService:JSONDecode(response.Body)
     end)
-    if not decodedOk or type(decoded) ~= "table" or type(decoded.ticket) ~= "string" then
+
+    if not decodedOk or type(decoded) ~= "table"
+        or type(decoded.ticket) ~= "string"
+        or #decoded.ticket ~= 64
+        or not decoded.ticket:match("^[0-9a-f]+$") then
         warn("[YSVault] Session ticket response was invalid.")
         return nil
     end
