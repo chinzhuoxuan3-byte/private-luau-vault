@@ -1,13 +1,29 @@
 local PLACE_ID = "138857780930989"
 local GATEWAY = "https://ys-hub-protection-gateway-production.up.railway.app/v1/"
 
+local DECOY = [[
+⠀⠀⠀⠀⠀⢀⣤⠖⠒⠒⠒⢒⡒⠒⠒⠒⠒⠒⠲⠦⠤⢤⣤⣄⣀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⣠⠟⠀⢀⠠⣐⢭⡐⠂⠬⠭⡁⠐⠒⠀⠀⣀⣒⣒⠐⠈⢦⣄⠀⠀
+⠀⠀⠀⣰⠏⠀⠐⠡⠪⠂⣁⣀⣀⣀⡀⠰⠀⠀⠀⢨⠂⠀⠀⠈⢢⠀⠀⢹⠀⠀
+⠀⣠⣾⠿⠤⣤⡀⠤⡢⡾⠿⠿⠿⣬⣉⣷⠀⠀⢀⣨⣶⣾⡿⠿⠆⠤⠤⠌⡳⣄
+⣰⢫⢁⡾⠋⢹⡙⠓⠦⠤⠴⠛⠀⠀⠈⠁⠀⠀⠀⢹⡀⠀⢠⣄⣤⢶⠲⠍⡎⣾
+⢿⠸⠸⡇⠶⢿⡙⠳⢦⣄⣀⠐⠒⠚⣞⢛⣀⡀⠀⠀⢹⣶⢄⡀⠀⣸⡄⠠⣃⣿
+⠈⢷⣕⠋⠀⠘⢿⡶⣤⣧⡉⠙⠓⣶⠿⣬⣀⣀⣐⡶⠋⣀⣀⣬⢾⢻⣿⠀⣼⠃
+⠀⠀⠙⣦⠀⠀⠈⠳⣄⡟⠛⠿⣶⣯⣤⣀⣀⣏⣉⣙⣏⣉⣸⣧⣼⣾⣿⠀⡇⠀
+⠀⠀⠀⠘⢧⡀⠀⠀⠈⠳⣄⡀⣸⠃⠉⠙⢻⠻⠿⢿⡿⢿⡿⢿⢿⣿⡟⠀⣧⠀
+⠀⠀⠀⠀⠀⠙⢦⣐⠤⣒⠄⣉⠓⠶⠤⣤⣼⣀⣀⣼⣀⣼⣥⠿⠾⠛⠁⠀⢿⠀
+⠀⠀⠀⠀⠀⠀⠀⠈⠙⠦⣭⣐⠉⠴⢂⡤⠀⠐⠀⠒⠒⢀⡀⠀⠄⠁⡠⠀⢸⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠙⠲⢤⣀⣀⠉⠁⠀⠀⠀⠒⠒⠒⠉⠀⢀⡾⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠉⠛⠲⠦⠤⠤⠤⠤⠴⠞⠋⠀⠀
+]]
+
 local function stop(message)
     pcall(warn, "[Private Luau Vault] " .. tostring(message))
     return nil
 end
 
 if not game or tostring(game.PlaceId) ~= PLACE_ID then
-    return stop("This loader is not enabled for this PlaceId.")
+    return DECOY
 end
 
 local env = _G
@@ -18,7 +34,7 @@ end
 
 local compiler = env.loadstring or loadstring
 if type(compiler) ~= "function" then
-    return stop("This executor does not provide loadstring.")
+    return DECOY
 end
 
 local requestFunction = env.request or env.http_request
@@ -44,7 +60,7 @@ local function getHeader(headers, name)
     end
 end
 
-local function fetch(route)
+local function fetch(route, acceptDecoy)
     local url = GATEWAY .. route .. "?placeId=" .. PLACE_ID
     local lastError = "Gateway request failed."
 
@@ -68,10 +84,10 @@ local function fetch(route)
                 body = result.Body or result.body
                 headers = result.Headers or result.headers
 
-                if status == 429 then
+                if status == 429 and not acceptDecoy then
                     return nil, "Gateway rate limit reached. Retry later."
                 end
-                if status and status ~= 200 then
+                if status and status ~= 200 and not (acceptDecoy and status == 404) then
                     lastError = "Gateway returned HTTP " .. tostring(status) .. "."
                     body = nil
                 end
@@ -113,20 +129,28 @@ local function fetch(route)
     return nil, lastError
 end
 
+local function returnDecoy()
+    local body = fetch(".get", true)
+    if type(body) == "string" and #body > 0 then
+        return body
+    end
+    return DECOY
+end
+
 local function compile(source)
     local ok, chunk = pcall(compiler, source)
     if ok and type(chunk) == "function" then return chunk end
 end
 
 local guardSource, guardError = fetch("guard")
-if not guardSource then return stop(guardError or "Environment guard download failed.") end
+if not guardSource then return returnDecoy() end
 
 local guardChunk = compile(guardSource)
-if not guardChunk then return stop("Environment guard compilation failed.") end
+if not guardChunk then return returnDecoy() end
 
 local guardOk, guardResult = pcall(guardChunk)
 if not guardOk or guardResult ~= true then
-    return stop("Environment verification failed.")
+    return returnDecoy()
 end
 
 local source, sourceError = fetch("script")
