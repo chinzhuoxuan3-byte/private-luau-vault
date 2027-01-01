@@ -202,12 +202,34 @@ export function createGateway(options = {}) {
         return null;
       }
 
-      const declaredLength = Number(result.headers.get("content-length") || 0);
-      if (Number.isFinite(declaredLength) && declaredLength > LIMITS[file]) return null;
+      const contentType = String(result.headers.get("content-type") || "").toLowerCase();
+      if (contentType.includes("text/html") || contentType.includes("application/json")) {
+        logger.error(JSON.stringify({ event: "invalid_upstream_content_type", resource: file }));
+        return null;
+      }
+
+      const declaredLengthHeader = result.headers.get("content-length");
+      const declaredLength = declaredLengthHeader === null ? null : Number(declaredLengthHeader);
+      if (declaredLength !== null &&
+        (!Number.isFinite(declaredLength) || declaredLength < 1 || declaredLength > LIMITS[file])) {
+        logger.error(JSON.stringify({ event: "invalid_upstream_length", resource: file }));
+        return null;
+      }
 
       const body = await result.text();
       const bytes = new TextEncoder().encode(body).length;
-      if (!body.trim() || bytes > LIMITS[file]) return null;
+      const inspected = body.replace(/^\\uFEFF/, "").trimStart();
+
+      if (
+        !body.trim() ||
+        bytes > LIMITS[file] ||
+        body.includes("\\0") ||
+        /^(?:<!doctype\\s+html\\b|<html\\b|<head\\b|404:\\s*not found\\b)/i.test(inspected) ||
+        (declaredLength !== null && declaredLength !== bytes)
+      ) {
+        logger.error(JSON.stringify({ event: "invalid_upstream_body", resource: file, bytes }));
+        return null;
+      }
 
       const digest = await sha256(body);
       const item = {
