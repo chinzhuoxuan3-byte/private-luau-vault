@@ -21,22 +21,46 @@ pcall(function()
     end
 end)
 
-local compiler = env.loadstring or loadstring
+local compiler
+if type(env.loadstring) == "function" then
+    compiler = env.loadstring
+elseif type(loadstring) == "function" then
+    compiler = loadstring
+end
+
 if type(compiler) ~= "function" then
     stop("Script runtime unavailable.")
     return
 end
 
-local function fetch(name)
-    local ok, body = pcall(function()
-        return game:HttpGet(gateway .. name .. "?placeId=" .. placeId)
+local function pause()
+    pcall(function()
+        if task and type(task.wait) == "function" then
+            task.wait(0.45)
+        end
     end)
+end
 
-    if not ok or type(body) ~= "string" or #body == 0 then
-        return nil
+local function fetch(name)
+    local url = gateway .. name .. "?placeId=" .. placeId
+    for attempt = 1, 2 do
+        local ok, body = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(body) == "string" and #body > 0 then
+            return body
+        end
+        if attempt == 1 then pause() end
     end
+    return nil
+end
 
-    return body
+local function compile(source)
+    local ok, result = pcall(compiler, source)
+    if ok and type(result) == "function" then
+        return result
+    end
+    return nil
 end
 
 local guardSource = fetch("guard")
@@ -45,14 +69,14 @@ if not guardSource then
     return
 end
 
-local okGuardCompile, guardChunk = pcall(compiler, guardSource)
-if not okGuardCompile or type(guardChunk) ~= "function" then
+local guardChunk = compile(guardSource)
+if not guardChunk then
     stop("Protection check could not start.")
     return
 end
 
-local okGuardRun, guardPassed = pcall(guardChunk)
-if not okGuardRun or guardPassed ~= true then
+local okGuard, guardPassed = pcall(guardChunk)
+if not okGuard or guardPassed ~= true then
     stop("Environment verification failed.")
     return
 end
@@ -63,8 +87,8 @@ if not source then
     return
 end
 
-local okCompile, chunk = pcall(compiler, source)
-if not okCompile or type(chunk) ~= "function" then
+local chunk = compile(source)
+if not chunk then
     stop("Protected script could not be compiled.")
     return
 end

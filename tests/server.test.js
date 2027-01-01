@@ -4,22 +4,42 @@ import { createVaultServer } from "../server.js";
 
 const PLACE_ID = "138857780930989";
 
+function sourceFetcher() {
+  return async url => {
+    const parsed = new URL(url);
+    assert.equal(parsed.hostname, "raw.githubusercontent.com");
+    const segments = parsed.pathname.split("/");
+    const file = segments.slice(4).join("/");
+    const files = {
+      "loader.lua": "return 'loader'",
+      "anti_httpspy.lua": "return true",
+      "vault/Austerity.lua": "return 'payload'",
+    };
+    const body = files[file];
+    return new Response(body || "missing", {
+      status: body ? 200 : 404,
+      headers: { "content-length": String(body ? Buffer.byteLength(body) : 7) },
+    });
+  };
+}
+
 async function startServer(overrides = {}) {
   const server = createVaultServer({
     env: {
       PORT: "0",
       ALLOWED_PLACE_ID: PLACE_ID,
+      GITHUB_OWNER: "test-owner",
+      GITHUB_REPO: "test-vault",
+      GITHUB_REF: "main",
       SERVICE_ENABLED: "true",
       ...overrides,
     },
-    rootDir: process.cwd(),
+    fetchImpl: sourceFetcher(),
   });
-
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);
   });
-
   const address = server.address();
   return {
     base: "http://127.0.0.1:" + address.port,
@@ -30,68 +50,62 @@ async function startServer(overrides = {}) {
   };
 }
 
-test("health endpoint returns the gateway version", async () => {
+test("health endpoint reports gateway version", async () => {
   const app = await startServer();
   try {
     const response = await fetch(app.base + "/healthz");
     const body = await response.json();
-
     assert.equal(response.status, 200);
     assert.equal(body.ok, true);
-    assert.equal(body.version, "4.1.0");
+    assert.equal(body.version, "4.2.0");
   } finally {
     await app.close();
   }
 });
 
-test("loader, guard and script routes serve real repository files", async () => {
+test("allowlisted routes return mapped sources and hash headers", async () => {
   const app = await startServer();
   try {
-    for (const route of ["loader", "guard", "script"]) {
+    const expected = {
+      loader: "return 'loader'",
+      guard: "return true",
+      script: "return 'payload'",
+    };
+    for (const [route, source] of Object.entries(expected)) {
       const response = await fetch(app.base + "/v1/" + route + "?placeId=" + PLACE_ID);
-      const body = await response.text();
-
       assert.equal(response.status, 200, route);
-      assert.ok(body.length > 0, route);
+      assert.equal(await response.text(), source);
       assert.match(response.headers.get("x-resource-sha256"), /^[a-f0-9]{64}$/);
-      assert.equal(response.headers.get("cache-control").includes("no-store"), true);
+      assert.match(response.headers.get("etag"), /^"[a-f0-9]{64}"$/);
+      assert.match(response.headers.get("cache-control"), /no-store/);
     }
   } finally {
     await app.close();
   }
 });
 
-test("requests with the wrong PlaceId, extra query parameters or unknown paths are rejected", async () => {
+test("wrong PlaceId, extra parameters and unknown routes are rejected", async () => {
   const app = await startServer();
   try {
-    const wrongPlace = await fetch(app.base + "/v1/script?placeId=1");
-    const extraParam = await fetch(app.base + "/v1/script?placeId=" + PLACE_ID + "&x=1");
-    const unknown = await fetch(app.base + "/v1/other?placeId=" + PLACE_ID);
-
-    assert.equal(wrongPlace.status, 404);
-    assert.equal(extraParam.status, 404);
-    assert.equal(unknown.status, 404);
+    assert.equal((await fetch(app.base + "/v1/script?placeId=1")).status, 404);
+    assert.equal((await fetch(app.base + "/v1/script?placeId=" + PLACE_ID + "&x=1")).status, 404);
+    assert.equal((await fetch(app.base + "/v1/other?placeId=" + PLACE_ID)).status, 404);
   } finally {
     await app.close();
   }
 });
 
-test("disabled service does not serve protected resources", async () => {
-  const app = await startServer({ SERVICE_ENABLED: "false" });
+test("disabled gateway and non-GET resource requests are rejected", async () => {
+  const disabled = await startServer({ SERVICE_ENABLED: "false" });
   try {
-    const response = await fetch(app.base + "/v1/loader?placeId=" + PLACE_ID);
-    assert.equal(response.status, 404);
+    assert.equal((await fetch(disabled.base + "/v1/loader?placeId=" + PLACE_ID)).status, 404);
   } finally {
-    await app.close();
+    await disabled.close();
   }
-});
 
-test("non-GET resource requests are rejected", async () => {
   const app = await startServer();
   try {
-    const response = await fetch(app.base + "/v1/script?placeId=" + PLACE_ID, {
-      method: "POST",
-    });
+    const response = await fetch(app.base + "/v1/script?placeId=" + PLACE_ID, { method: "POST" });
     assert.equal(response.status, 404);
   } finally {
     await app.close();
