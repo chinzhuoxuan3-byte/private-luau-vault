@@ -1,49 +1,38 @@
-# Private Luau Vault — License Authentication V5
+# Private Luau Vault — Public Access V5.1
 
-Client-only delivery protection for Roblox executors. It does not require a Script, RemoteFunction, or installation inside another game's ServerScriptService.
+Client-only delivery gateway for a free/public Roblox script. End users do **not** need a license key, account, or per-user authorization.
 
-## Bootstrap command
-
-The existing bootstrap entrypoint remains compatible:
+## Bootstrap
 
 \`\`\`lua
 loadstring(game:HttpGet("https://ys-hub-protection-gateway-production.up.railway.app/v1/loader?placeId="..game.PlaceId))()
 \`\`\`
 
-## Authentication flow
+## Public access model
 
-- \`GET /v1/loader?placeId=...\` remains the unauthenticated bootstrap route. It returns only \`loader.lua\`.
-- \`GET /v1/guard\` and \`GET /v1/script\` require \`Authorization: Bearer <license-key>\`.
-- The gateway stores SHA-256 hashes in \`VAULT_LICENSE_HASHES\`, never the raw license keys.
-- The gateway requires \`GITHUB_TOKEN\` and always reads through the authenticated GitHub Contents API. It never falls back to GitHub Raw/public access.
-- The loader reads \`getgenv().VAULT_LICENSE_KEY\` (or \`getgenv().PRIVATE_LUAU_VAULT_KEY\`) or \`PrivateLuauVault/license.key\`.
-- The key is sent only in an Authorization header. It is never added to a URL.
-- The guard must return \`true\` before the protected script is downloaded and executed.
-- The existing 90-request per-minute route limit, response-size checks, no-store headers, decoy responses, and SHA-256 response metadata remain enabled.
+- All users can use the script; there is no per-person key.
+- \`/v1/loader\`, \`/v1/guard\`, and \`/v1/script\` all require the configured \`placeId\` query parameter.
+- PlaceId is a compatibility gate, not authentication. A determined user can copy the ID and call the public endpoints directly.
+- Requests are rate-limited per client address and route. The default is 90 requests per minute per route, with a separate limit for invalid/decoy requests.
+- Responses include SHA-256 and byte-length headers. The loader verifies them when the executor exposes a header-capable request API and SHA-256 hashing.
+- The loader has a \`game:HttpGet\` fallback for executors without a request API. In that fallback, response headers cannot be verified.
+- The gateway caches each upstream resource briefly, bounds payload sizes, uses timeouts, and returns no-store headers.
+- No user credential or shared secret is embedded in the loader.
 
-## Important security limits
+## Server-side GitHub access
 
-A client-only design cannot prove that a request came from an authentic Roblox game session. An executor can inspect its own memory and outgoing request headers. A license key prevents anonymous direct requests and simple PlaceId spoofing, but a license holder can still copy or share their key. Issue a separate key to each user and revoke a compromised key by removing its hash from \`VAULT_LICENSE_HASHES\`.
+The GitHub token is an **owner-controlled server credential**, not an end-user key. It belongs only in Railway variables and must never be committed or copied into the Lua loader.
 
-**The GitHub repository is currently Public.** That means its source files can be fetched directly from GitHub without going through this gateway. Change \`chinzhuoxuan3-byte/private-luau-vault\` to **Private** before treating the source as protected. Then set a GitHub fine-grained token on Railway with Contents: Read-only access to this repository. Do not put that token in the loader or in the repository.
+While the GitHub repository is public, the gateway can read GitHub Raw without a token. Before switching the repository to Private:
 
-Even after the repository is private, the gateway has to send the executable script to a client. A determined client can capture the code it receives. This is access control and delivery hardening, not impossible-to-reverse client-side encryption.
+1. Create a GitHub fine-grained token restricted to this repository with Contents: Read-only.
+2. Add it to the Railway gateway service as \`GITHUB_TOKEN\`.
+3. Set \`GITHUB_REQUIRE_TOKEN=true\` in Railway.
+4. Then change the repository visibility to Private.
 
-## 1. Create a license
+When \`GITHUB_REQUIRE_TOKEN=true\`, the gateway fails closed if no token is configured. It will not fall back to GitHub Raw. This prevents a missing token from silently changing the delivery path.
 
-Generate one unique key for each authorized user:
-
-\`\`\`bash
-KEY="$(openssl rand -hex 32)"
-HASH="$(printf '%s' "$KEY" | openssl dgst -sha256 | awk '{print $2}')"
-printf 'License key: %s\nSHA-256 hash: %s\n' "$KEY" "$HASH"
-\`\`\`
-
-Give the license key only to that user. Store only the hash in Railway. Multiple hashes can be comma-separated in \`VAULT_LICENSE_HASHES\`.
-
-## 2. Railway variables
-
-Configure these variables in the Railway service:
+## Railway variables
 
 \`\`\`env
 SERVICE_ENABLED=true
@@ -51,39 +40,22 @@ ALLOWED_PLACE_ID=138857780930989
 GITHUB_OWNER=chinzhuoxuan3-byte
 GITHUB_REPO=private-luau-vault
 GITHUB_REF=main
-GITHUB_TOKEN=<fine-grained token with Contents: Read-only>
-VAULT_LICENSE_HASHES=<sha256-hash-1>,<sha256-hash-2>
+GITHUB_TOKEN=
+GITHUB_REQUIRE_TOKEN=false
+ROUTE_RATE_LIMIT=90
 \`\`\`
 
-Remove the old \`VAULT_SERVER_TOKEN\` variable; this version does not use it.
+For a private repository, set \`GITHUB_TOKEN\` and \`GITHUB_REQUIRE_TOKEN=true\`.
 
-Deploy \`railway/gateway.ts\` as the production Bun entrypoint. Both \`railway/gateway.ts\` and \`server.js\` use the same \`gateway-core.js\` authorization implementation, so their route and license behavior cannot drift.
+## Security limits
 
-## 3. Set the key in the executor
+A public script cannot be made secret from its users. The client must receive code to execute, so a determined executor user can inspect or save the downloaded source. This gateway protects the origin from casual direct access only after the GitHub repository is private; it does not provide unextractable client-side encryption or prove a request came from a genuine Roblox session.
 
-Before running the bootstrap command:
+IP-based limits are best-effort. Shared networks can place many users behind one address, and proxy headers are not a cryptographic identity. The default limit is intentionally generous for public use and can be adjusted with \`ROUTE_RATE_LIMIT\`.
 
-\`\`\`lua
-getgenv().VAULT_LICENSE_KEY = "PASTE_THE_64_CHARACTER_LICENSE_KEY_HERE"
-\`\`\`
-
-Alternatively, save the key in \`PrivateLuauVault/license.key\` if the executor supports \`readfile\`.
-
-The loader requires a header-capable executor HTTP API: \`request\`, \`http_request\`, \`syn.request\`, or \`http.request\`. It deliberately refuses to put the license in a URL when such an API is unavailable. It also requires \`crypt.hash\` (SHA-256 support) to verify the response body; it fails closed rather than silently skipping integrity verification.
-
-## 4. Expected behavior
-
-- Loader route with the allowed PlaceId: returns the bootstrap loader only.
-- Direct GET to guard/script without a key: decoy response.
-- A forged PlaceId without a valid key: decoy response.
-- Wrong or revoked license: decoy response.
-- Valid license on guard/script: returns the mapped protected resource.
-- Guard failure: the main script is never requested or executed.
-
-## 5. Local tests
+## Local tests
 
 \`\`\`bash
 npm test
+bun test ./tests/bun-gateway.bun.ts
 \`\`\`
-
-The Node tests cover bootstrap delivery, valid and invalid licenses, PlaceId spoofing, decoy responses, rate limiting, hash metadata, disabled service handling, and protected route access.
