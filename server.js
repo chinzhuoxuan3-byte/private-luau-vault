@@ -6,15 +6,17 @@ const GITHUB_OWNER = process.env.GITHUB_OWNER || "chinzhuoxuan3-byte";
 const GITHUB_REPO = process.env.GITHUB_REPO || "private-luau-vault";
 const GITHUB_REF = process.env.GITHUB_REF || "main";
 const SCRIPT_PATH = process.env.SCRIPT_PATH || "vault/Austerity.lua";
+const GUARD_PATH = process.env.GUARD_PATH || "anti_httpspy.lua";
 const SERVICE_ENABLED = () => process.env.SERVICE_ENABLED !== "false";
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 20;
 const CACHE_TTL_MS = 15_000;
 const MAX_SOURCE_BYTES = 4 * 1024 * 1024;
+const MAX_GUARD_BYTES = 512 * 1024;
 
 const rateBuckets = new Map();
-let sourceCache = { value: null, expiresAt: 0 };
-let sourceFetchInFlight = null;
+const fileCache = new Map();
+const fileFetchInFlight = new Map();
 
 function send(res, status, body = "Not Found", contentType = "text/plain; charset=utf-8") {
   res.writeHead(status, {
@@ -67,8 +69,8 @@ function isRateLimited(req) {
   return bucket.count > RATE_LIMIT;
 }
 
-function githubFileUrl() {
-  const safePath = SCRIPT_PATH
+function githubFileUrl(path) {
+  const safePath = path
     .split("/")
     .filter(Boolean)
     .map(encodeURIComponent)
@@ -77,18 +79,22 @@ function githubFileUrl() {
   return `https://api.github.com/repos/${encodeURIComponent(GITHUB_OWNER)}/${encodeURIComponent(GITHUB_REPO)}/contents/${safePath}?ref=${encodeURIComponent(GITHUB_REF)}`;
 }
 
-async function readProtectedSource() {
-  if (sourceCache.value && Date.now() < sourceCache.expiresAt) {
-    return sourceCache.value;
+async function readRepoFile(path, maxBytes) {
+  const now = Date.now();
+  const cached = fileCache.get(path);
+
+  if (cached?.value && now < cached.expiresAt) {
+    return cached.value;
   }
 
-  if (sourceFetchInFlight) return sourceFetchInFlight;
+  const pending = fileFetchInFlight.get(path);
+  if (pending) return pending;
 
-  sourceFetchInFlight = (async () => {
+  const fetchTask = (async () => {
     const token = process.env.GITHUB_TOKEN;
     if (!token) return null;
 
-    const response = await fetch(githubFileUrl(), {
+    const response = await fetch(githubFileUrl(path), {
       method: "GET",
       headers: {
         "Authorization": `Bearer ${token}`,
@@ -100,33 +106,40 @@ async function readProtectedSource() {
     });
 
     if (!response.ok) {
-      console.error("Protected source fetch failed:", response.status);
+      console.error("Protected file fetch failed:", response.status);
       return null;
     }
 
     const contentLength = Number(response.headers.get("content-length") || 0);
-    if (contentLength > MAX_SOURCE_BYTES) return null;
+    if (contentLength > maxBytes) return null;
 
-    const source = await response.text();
-    if (!source || Buffer.byteLength(source, "utf8") > MAX_SOURCE_BYTES) return null;
+    const content = await response.text();
+    if (!content || Buffer.byteLength(content, "utf8") > maxBytes) return null;
 
-    sourceCache = {
-      value: source,
+    fileCache.set(path, {
+      value: content,
       expiresAt: Date.now() + CACHE_TTL_MS,
-    };
+    });
 
-    return source;
+    return content;
   })();
 
+  fileFetchInFlight.set(path, fetchTask);
+
   try {
-    return await sourceFetchInFlight;
+    return await fetchTask;
   } catch (error) {
-    console.error("Protected source fetch error:", error?.name || "UnknownError");
+    console.error("Protected file fetch error:", error?.name || "UnknownError");
     return null;
   } finally {
-    sourceFetchInFlight = null;
+    fileFetchInFlight.delete(path);
   }
 }
+
+const routes = {
+  "/v1/script": { path: SCRIPT_PATH, maxBytes: MAX_SOURCE_BYTES },
+  "/v1/guard": { path: GUARD_PATH, maxBytes: MAX_GUARD_BYTES },
+};
 
 const server = createServer(async (req, res) => {
   let url;
@@ -141,12 +154,9 @@ const server = createServer(async (req, res) => {
     return send(res, 200, JSON.stringify({ ok: true }), "application/json; charset=utf-8");
   }
 
-  if (req.method !== "GET" || url.pathname !== "/v1/script") {
-    return notFound(res);
-  }
-
+  const route = routes[url.pathname];
+  if (req.method !== "GET" || !route) return notFound(res);
   if (!SERVICE_ENABLED()) return notFound(res);
-
   if (!ALLOWED_PLACE_ID) return notFound(res);
 
   const params = [...url.searchParams.entries()];
@@ -160,12 +170,12 @@ const server = createServer(async (req, res) => {
 
   if (isRateLimited(req)) return notFound(res);
 
-  const source = await readProtectedSource();
-  if (!source) return notFound(res);
+  const content = await readRepoFile(route.path, route.maxBytes);
+  if (!content) return notFound(res);
 
-  return send(res, 200, source, "text/plain; charset=utf-8");
+  return send(res, 200, content, "text/plain; charset=utf-8");
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`YS-Hub Protection Layer listening on port ${PORT}`);
+  console.log("YS-Hub Protection Layer listening on port " + PORT);
 });
