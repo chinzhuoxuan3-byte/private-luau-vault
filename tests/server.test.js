@@ -187,11 +187,11 @@ test("upstream HTML and malformed content are never served as protected Lua", as
       status: 200,
       headers: { "content-type": "text/plain; charset=utf-8" },
     }),
-    new Response("\\uFEFF<html><body>Upstream error</body></html>", {
+    new Response(String.fromCharCode(0xFEFF) + "<html><body>Upstream error</body></html>", {
       status: 200,
       headers: { "content-type": "text/plain; charset=utf-8" },
     }),
-    new Response("return \\0", {
+    new Response("return " + String.fromCharCode(0), {
       status: 200,
       headers: { "content-type": "text/plain; charset=utf-8" },
     }),
