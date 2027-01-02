@@ -1,121 +1,97 @@
-# Private Luau Vault — Cloudflare R2 + Workers
+# Private Luau Vault — Railway Gateway V5.6
 
-This repository contains a public-access delivery gateway for a free/public Roblox script. End users do **not** need a license key, account, or per-user authorization.
+Client-only delivery gateway for a free/public Roblox script. End users do **not** need a license key, account, or per-user authorization.
 
-## Production cutover status
-
-The Cloudflare implementation and release workflow are prepared in this repository. The existing Railway endpoint remains the active client endpoint until a Cloudflare account is connected and the first Worker deployment is verified. Do not change the loader URL or make this repository private before the cutover checklist below is complete.
-
-## Current bootstrap
-
-The existing bootstrap is retained temporarily:
+## Bootstrap
 
 ```lua
 loadstring(game:HttpGet("https://ys-hub-protection-gateway-production.up.railway.app/v1/loader?placeId="..game.PlaceId))()
 ```
 
-After Cloudflare deploys, use the exact `workers.dev` URL printed by the release workflow to update the `GATEWAY` base URL in `loader.lua` and the guard URL in `anti_httpspy.lua`. The route suffixes remain `/v1/loader`, `/v1/guard`, and `/v1/script`.
+## Public access model
 
-## Architecture
+- All users can use the script; there is no per-person key.
+- `/v1/loader`, `/v1/guard`, and `/v1/script` require the configured `placeId` query parameter.
+- PlaceId is a compatibility gate, not authentication. A determined user can copy the ID and call the public endpoints directly.
+- Requests are rate-limited by Railway's `X-Real-IP`. Defaults are 90 requests/minute for loader/guard and 45 requests/minute for the final script route. Invalid requests use a separate limit. Caller-provided forwarding headers are not trusted as limiter identities.
+- Responses include SHA-256 and byte-length headers. The loader verifies them through a header-capable request API, using an executor hash API when available and a built-in Luau SHA-256 implementation otherwise.
+- The `game:HttpGet` fallback cannot inspect HTTP status or response headers, so it cannot verify the gateway digest. Prefer an executor request API when available.
+- The gateway bounds payload sizes, validates content, applies timeouts, uses short caching, and returns no-store headers.
+- No per-user credential is embedded in the loader. The shared Jnkie `SCRIPT_KEY` in the final execution wrapper is client-visible and extractable by every user; treat it as public and rotate it through Jnkie if it is revoked or abused.
 
-- **Cloudflare Workers** serves the three existing routes.
-- **Cloudflare R2** stores private runtime objects. The bucket has no public domain and is accessed only through a Worker R2 binding.
-- The Worker verifies manifest entries, object byte lengths, SHA-256 digests, and the pinned final execution source before returning code.
-- Rate limiting uses Cloudflare Rate Limiting bindings. Those limits are approximate and apply per Cloudflare location, not as one strict worldwide counter.
-- The Worker does not fetch runtime source from GitHub. It fails closed if R2 is missing, invalid, or inconsistent.
+## Private runtime storage
 
-## R2 object layout
+The canonical production bucket is `vault-files`. The gateway reads these private object keys:
 
-| Object key | Source |
+| Object key | Source file |
 | --- | --- |
 | `runtime/loader.lua` | `loader.lua` |
 | `runtime/anti_httpspy.lua` | `anti_httpspy.lua` |
 | `runtime/Austerity.lua` | `vault/Austerity.lua` |
-| `runtime/manifest.json` | Generated after object upload and read-back verification |
+| `runtime/manifest.json` | Generated migration manifest |
 
-The R2 bucket name is `private-luau-vault-runtime`. The migration job creates it in the APAC location hint if it does not already exist.
+The manifest records each object's UTF-8 byte length and SHA-256 digest. The gateway checks the manifest and re-hashes each downloaded object before serving it. Keep `PRIVATE_STORAGE_REQUIRED=true`; when private storage is unavailable or inconsistent, the gateway must fail closed rather than fall back to public GitHub.
 
-## One-time Cloudflare setup
+### Migration service
 
-### 1. Create a Cloudflare API token
+The intended separate Railway service runs:
 
-First create the Worker once in the Cloudflare Dashboard:
+```bash
+node scripts/migrate-storage.js
+```
 
-1. Open **Workers & Pages → Create → Hello World** and deploy a placeholder Worker.
-2. Name it exactly `private-luau-vault-gateway`.
-3. Confirm its `workers.dev` address is enabled.
+The worker fetches the three source files while this GitHub repository is still public. It verifies the pinned `vault/Austerity.lua` digest before writing, uploads all three files to `vault-files`, reads each one back and verifies its byte length and digest, then writes `runtime/manifest.json` last. Its `/healthz` endpoint returns 200 only after migration and verification complete; failures return a non-200 status.
 
-Then create an account API token with the narrowest available scope:
+The migration worker needs the `MIGRATION_S3_*` variables with **write** credentials. Keep those credentials on the migration service only. Once migration is verified, disable migration auto-sync and remove the worker's write credentials unless another controlled migration is planned.
 
-- **Workers → Editor**, scoped to the existing `private-luau-vault-gateway` Worker. This lets Wrangler update/deploy that Worker without granting permission to create or delete other Workers.
-- **R2 → Workers R2 Storage Read** and **Workers R2 Storage Write**. The migration job needs to create/list the bucket, upload objects, and read them back for verification.
+### Gateway service
 
-The R2 permissions are account-level for the Cloudflare REST API used by this migration workflow. Do not grant Zone DNS, Workers Routes, or unrelated permissions. Do not paste the token into chat, source files, or a client loader.
+The public gateway must have **read-only** bucket credentials only:
 
-Cloudflare requires product-level Workers Admin to create a brand-new Worker with Wrangler. Creating the placeholder in the Dashboard first lets the CI token use the narrower per-Worker Editor role instead. See the official permission guidance linked below.
+```env
+PRIVATE_STORAGE_REQUIRED=true
+S3_ENDPOINT=${{vault-files.ENDPOINT}}
+S3_BUCKET=${{vault-files.BUCKET}}
+S3_REGION=${{vault-files.REGION}}
+S3_ACCESS_KEY_ID=${{vault-files.READ_ONLY_ACCESS_KEY_ID}}
+S3_SECRET_ACCESS_KEY=${{vault-files.READ_ONLY_SECRET_ACCESS_KEY}}
+S3_VIRTUAL_HOSTED_STYLE=true
+```
 
-### 2. Add GitHub Actions secrets
+Do not put bucket write credentials, GitHub personal tokens, or migration secrets in the loader. Do not configure `MIGRATION_S3_*` on the public gateway.
 
-In this repository, open **Settings → Secrets and variables → Actions → New repository secret** and add:
+## Safe cutover order
 
-| Secret | Value |
-| --- | --- |
-| `CLOUDFLARE_API_TOKEN` | The Cloudflare account API token |
-| `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account ID |
+1. Keep the GitHub repository public while the migration worker reads the source files.
+2. Configure `vault-files` and the separate migration service. The worker's write credentials must be restricted to the server-side migration service.
+3. Run migration and confirm all four objects exist in the bucket. Read back the objects and verify the manifest and hashes.
+4. Configure the gateway with read-only credentials and `PRIVATE_STORAGE_REQUIRED=true`.
+5. Verify `/v1/loader`, `/v1/guard`, and `/v1/script` through the public domain. Confirm normal public access and digest headers.
+6. Only after all checks pass, change the GitHub repository visibility to Private. Then configure a server-side fine-grained GitHub token only if a later maintenance workflow genuinely needs GitHub API access; it is not an end-user key.
 
-No R2 S3 access key or secret is needed by this workflow. The migration script uses the Cloudflare API directly.
-
-### 3. Confirm a workers.dev subdomain
-
-In Cloudflare Dashboard, open **Workers & Pages** and enable or confirm the account's `workers.dev` subdomain. The deployed Worker is named `private-luau-vault-gateway`.
-
-## Deploy and migrate
-
-1. Open the repository's **Actions** tab.
-2. Choose **Cloudflare release**.
-3. Select **Run workflow** and keep `migrate-and-deploy`.
-4. The workflow runs the tests, creates the R2 bucket if needed, uploads the three source files, reads each object back and verifies the SHA-256 digest, writes the manifest last, then deploys the Worker.
-5. Copy the exact `workers.dev` URL from the deployment output.
-
-The workflow also supports `migrate-only` and `deploy-only`. Use `migrate-and-deploy` for the first release so the Worker is not deployed before its R2 objects exist.
-
-## Verification and cutover
-
-Before changing any client URL:
-
-1. Confirm the R2 bucket contains all four keys listed above.
-2. Request `/healthz` and expect HTTP 200 with body `ok`.
-3. Request each of `/v1/loader`, `/v1/guard`, and `/v1/script` with the configured `placeId`.
-4. Confirm HTTP 200, the expected source body, and the `X-Resource-SHA256` and `X-Resource-Bytes` headers.
-5. Confirm an incorrect `placeId` is rejected and that a modified R2 object returns HTTP 502.
-6. Only then update the URLs in `loader.lua` and `anti_httpspy.lua`, update the public bootstrap URL, and run the checks again.
-7. After the Worker is serving all resources from R2 and the migration workflow is no longer needed, you may change this GitHub repository to Private. Keep GitHub Actions enabled for future controlled releases.
-
-Do not treat a successful GitHub workflow start as a successful deployment. Confirm the workflow job completes successfully and test the live Worker endpoints.
-
-## Public access model and limitations
-
-- All users can use the script; there is no per-person key.
-- `placeId` is a compatibility gate, not authentication. A determined user can copy the ID and call the public endpoints directly.
-- Cloudflare Rate Limiting bindings are approximate per location. Mobile carriers and shared networks can place many users behind one IP address; a strict global quota would require a Durable Object or another shared counter.
-- A public script cannot be made secret from its users. The client must receive code to execute, so a determined user can inspect or save the downloaded source.
-- The shared Jnkie `SCRIPT_KEY` in the final execution wrapper is client-visible and extractable by every user. Treat it as public and rotate it through Jnkie if it is revoked or abused.
-- The gateway's SHA-256 pin covers the wrapper in `vault/Austerity.lua` only. The Jnkie payload is fetched directly by each client and is not mirrored or integrity-pinned by this gateway.
+**Do not make the repository Private before the bucket is populated and the live gateway has passed the endpoint checks.** A successful Railway configuration update alone does not prove that the migration or cutover has completed.
 
 ## Pinned execution source
 
-The current final execution wrapper is pinned with SHA-256:
+The final execution source sets the shared Jnkie `SCRIPT_KEY` and downloads the configured public Jnkie script. The gateway's SHA-256 pin covers this wrapper only; the Jnkie payload is fetched directly by each client and is not mirrored or integrity-pinned by this gateway. The Jnkie key and URL are client-visible.
+
+Pinned source SHA-256:
 
 ```text
 1f6686a4f09ebc518c4c5120c668c6cd2782dec7af9a81c6c1f9c5aa830b3ca6
 ```
 
-Keep `PINNED_SCRIPT_PIN_REQUIRED=true` and update the hash in `wrangler.toml` and the release workflow only when the approved final execution source changes.
+Keep `PINNED_SCRIPT_PIN_REQUIRED=true` and set `PINNED_SCRIPT_SHA256` to the digest above. Update the pin only when the approved final execution source changes. A missing or mismatched required pin must fail closed.
 
-## Tests
+## Security limits
+
+A public script cannot be made secret from its users. The client must receive code to execute, so a determined executor user can inspect or save the downloaded source. Private storage protects the origin and avoids exposing the source through the public GitHub repository after cutover; it does not provide unextractable client-side encryption or prove a request came from a genuine Roblox session.
+
+IP-based rate limits are best-effort. Shared networks can place many users behind one address, and proxy headers are not a cryptographic identity. The defaults are intentionally generous for a public script.
+
+## Local tests
 
 ```bash
 npm test
-node --check cloudflare/worker.js
-node --check scripts/migrate-cloudflare-r2.js
+bun test ./tests/bun-gateway.bun.ts
 ```
